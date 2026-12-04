@@ -175,12 +175,7 @@ export default async function FarmShopPage({
             ) : null}
             .
           </p>
-          <p className="shop-muted">
-            Farm ops stay behind sign-in.{" "}
-            <Link href="/login" className="shop-text-link">
-              Farmer login
-            </Link>
-          </p>
+          <p className="shop-muted">Farm operations are in a separate, session-gated portal.</p>
         </section>
       </div>
     </>

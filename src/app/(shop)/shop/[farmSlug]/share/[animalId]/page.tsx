@@ -47,7 +47,7 @@ export default async function ShareDetailPage({
 
       <ModeCallout mode="share" />
 
-      {animal.notes ? <p className="shop-detail-note">{animal.notes}</p> : null}
+      {animal.publicBlurb ? <p className="shop-detail-note">{animal.publicBlurb}</p> : null}
       {animal.lot ? <p className="shop-muted">Lot: {animal.lot.name}</p> : null}
 
       <AddShareForm
