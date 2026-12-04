@@ -1,9 +1,10 @@
 import type { NextConfig } from "next";
 
-if (!process.env.DATABASE_URL?.trim()) {
-  process.env.DATABASE_URL = process.env.CURSOR_APP_ID
-    ? "file:/tmp/herd2home.db"
-    : "file:./dev.db";
+// Hosted always uses /tmp (writable). Ignore any baked/local DATABASE_URL.
+if (process.env.CURSOR_APP_ID) {
+  process.env.DATABASE_URL = "file:/tmp/herd2home.db";
+} else if (!process.env.DATABASE_URL?.trim()) {
+  process.env.DATABASE_URL = "file:./dev.db";
 }
 
 const nextConfig: NextConfig = {

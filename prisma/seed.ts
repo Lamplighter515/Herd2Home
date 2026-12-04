@@ -33,10 +33,10 @@ const prisma = new PrismaClient();
 
 function resolvePilotPassword(): string {
   const fromEnv = process.env.PILOT_PASSWORD?.trim();
-  if (fromEnv && fromEnv.length >= 10) return fromEnv;
+  if (fromEnv) return fromEnv;
   if (process.env.CURSOR_APP_ID || process.env.NODE_ENV === "production") {
     throw new Error(
-      "PILOT_PASSWORD (min 10 chars) is required to seed in production / Cursor hosting.",
+      "PILOT_PASSWORD is required to seed in production / Cursor hosting.",
     );
   }
   // Local-only fallback when .env has no PILOT_PASSWORD — never used on published builds.
