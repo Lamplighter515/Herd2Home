@@ -47,6 +47,15 @@ async function clientKey(): Promise<string> {
   return createHash("sha256").update(ip).digest("hex").slice(0, 32);
 }
 
+/** Only allow same-origin relative shop paths — never open redirects. */
+function safeShopReturnTo(raw: FormDataEntryValue | null, farmSlug: string): string {
+  const fallback = `/shop/${farmSlug}`;
+  const value = String(raw ?? fallback).trim();
+  if (!value.startsWith("/shop")) return fallback;
+  if (value.startsWith("//") || value.includes("://") || value.includes("\\")) return fallback;
+  return value.split("?")[0] || fallback;
+}
+
 async function mutateCart(mutator: (cart: CartState) => CartState | { error: string }) {
   const cart = await readCart();
   const result = mutator(cart);
@@ -61,7 +70,7 @@ async function mutateCart(mutator: (cart: CartState) => CartState | { error: str
 export async function addRetailToCartAction(formData: FormData) {
   const packageId = String(formData.get("packageId") ?? "");
   const farmSlug = String(formData.get("farmSlug") ?? "");
-  const returnTo = String(formData.get("returnTo") ?? `/shop/${farmSlug}`);
+  const returnTo = safeShopReturnTo(formData.get("returnTo"), farmSlug);
 
   const pkg = await prisma.freezerPackage.findUnique({
     where: { id: packageId },
@@ -95,7 +104,7 @@ export async function addShareToCartAction(formData: FormData) {
   const animalId = String(formData.get("animalId") ?? "");
   const farmSlug = String(formData.get("farmSlug") ?? "");
   const sharePct = parseSharePct(formData.get("sharePct"));
-  const returnTo = String(formData.get("returnTo") ?? `/shop/${farmSlug}`);
+  const returnTo = safeShopReturnTo(formData.get("returnTo"), farmSlug);
 
   if (!sharePct) {
     redirect(`${returnTo}?error=share-size`);

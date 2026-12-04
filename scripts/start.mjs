@@ -4,10 +4,10 @@ import { fileURLToPath } from "node:url";
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-if (!process.env.DATABASE_URL?.trim()) {
-  process.env.DATABASE_URL = process.env.CURSOR_APP_ID
-    ? "file:/tmp/herd2home.db"
-    : "file:./dev.db";
+if (process.env.CURSOR_APP_ID) {
+  process.env.DATABASE_URL = "file:/tmp/herd2home.db";
+} else if (!process.env.DATABASE_URL?.trim()) {
+  process.env.DATABASE_URL = "file:./dev.db";
 }
 
 const ensure = spawnSync(process.execPath, [path.join(projectRoot, "scripts/ensure-pilot-seed.mjs")], {
@@ -16,6 +16,7 @@ const ensure = spawnSync(process.execPath, [path.join(projectRoot, "scripts/ensu
   cwd: projectRoot,
 });
 if (ensure.status !== 0) {
+  console.error("[start] ensure-pilot-seed failed; refusing to start without a schema");
   process.exit(ensure.status ?? 1);
 }
 

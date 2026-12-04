@@ -6,10 +6,10 @@ import path from "node:path";
  * NEXT_RUNTIME === "nodejs" so Edge analysis never sees these APIs.
  */
 export function ensureHostedPilotSeed() {
-  if (!process.env.DATABASE_URL?.trim()) {
-    process.env.DATABASE_URL = process.env.CURSOR_APP_ID
-      ? "file:/tmp/herd2home.db"
-      : "file:./dev.db";
+  if (process.env.CURSOR_APP_ID) {
+    process.env.DATABASE_URL = "file:/tmp/herd2home.db";
+  } else if (!process.env.DATABASE_URL?.trim()) {
+    process.env.DATABASE_URL = "file:./dev.db";
   }
 
   const script = path.join(process.cwd(), "scripts/ensure-pilot-seed.mjs");
