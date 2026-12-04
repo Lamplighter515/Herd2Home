@@ -34,13 +34,7 @@ const prisma = new PrismaClient();
 function resolvePilotPassword(): string {
   const fromEnv = process.env.PILOT_PASSWORD?.trim();
   if (fromEnv) return fromEnv;
-  if (process.env.CURSOR_APP_ID || process.env.NODE_ENV === "production") {
-    throw new Error(
-      "PILOT_PASSWORD is required to seed in production / Cursor hosting.",
-    );
-  }
-  // Local-only fallback when .env has no PILOT_PASSWORD — never used on published builds.
-  return "local-dev-only-pass";
+  throw new Error("PILOT_PASSWORD is required to seed (set it in .env or the app secret).");
 }
 
 async function main() {

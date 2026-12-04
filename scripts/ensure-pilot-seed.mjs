@@ -3,13 +3,13 @@
  *
  * Hosted / production:
  *   - Always use file:/tmp/herd2home.db
- *   - Copy committed data/pilot-seed.sqlite when missing (no prisma/tsx CLI)
- *   - Re-hash nathan@herd2home.local from PILOT_PASSWORD when set
+ *   - Copy committed server-assets/pilot-seed.bin when missing (no prisma/tsx CLI)
+ *   - REQUIRE PILOT_PASSWORD and re-hash nathan@herd2home.local (packed DB has no usable password)
  *
  * Local:
  *   - prisma db push + seed when empty (existing developer flow)
  *
- * Exit 0 when the DB file is usable; exit 1 only when we cannot provide a DB.
+ * Exit 0 when the DB file is usable; exit 1 when we cannot provide a DB or password.
  */
 import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync } from "node:fs";
@@ -19,7 +19,8 @@ import { fileURLToPath } from "node:url";
 
 const require = createRequire(import.meta.url);
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const packedSeed = path.join(projectRoot, "data", "pilot-seed.sqlite");
+/** Server-only asset (blocked from HTTP in proxy). Not under public/ or data/. */
+const packedSeed = path.join(projectRoot, "server-assets", "pilot-seed.bin");
 const hostedDbPath = "/tmp/herd2home.db";
 
 function isHostedOrProduction() {
@@ -57,24 +58,31 @@ function run(cmd, args, { fatal = true } = {}) {
   return true;
 }
 
-async function syncPilotPassword(prisma) {
-  const password = process.env.PILOT_PASSWORD?.trim();
-  if (!password) {
-    console.warn("[ensure-pilot-seed] PILOT_PASSWORD unset — farm login may not match your secret yet");
-    return;
-  }
+async function requireAndSyncPilotPassword(prisma, password) {
   const bcrypt = require("bcryptjs");
   const hash = await bcrypt.hash(password, 10);
   const updated = await prisma.user.updateMany({
     where: { email: "nathan@herd2home.local" },
     data: { passwordHash: hash },
   });
-  console.log("[ensure-pilot-seed] synced pilot password for nathan@herd2home.local rows=", updated.count);
+  if (updated.count < 1) {
+    throw new Error("pilot operator user nathan@herd2home.local missing from packed seed");
+  }
+  console.log("[ensure-pilot-seed] set pilot password for nathan@herd2home.local");
 }
 
 console.log("[ensure-pilot-seed] DATABASE_URL=", process.env.DATABASE_URL);
 
 if (isHostedOrProduction() && existsSync(packedSeed)) {
+  // Capture before PrismaClient loads a local .env (hosted has no .env; secrets come from the platform).
+  const pilotPassword = process.env.PILOT_PASSWORD?.trim() || "";
+  if (!pilotPassword) {
+    console.error(
+      "[ensure-pilot-seed] PILOT_PASSWORD is required on hosted/production boot. Bind the app secret and republish.",
+    );
+    process.exit(1);
+  }
+
   if (!existsSync(hostedDbPath)) {
     copyFileSync(packedSeed, hostedDbPath);
     console.log("[ensure-pilot-seed] copied packed seed to", hostedDbPath);
@@ -87,7 +95,7 @@ if (isHostedOrProduction() && existsSync(packedSeed)) {
   try {
     const users = await prisma.user.count();
     console.log("[ensure-pilot-seed] hosted users=", users);
-    await syncPilotPassword(prisma);
+    await requireAndSyncPilotPassword(prisma, pilotPassword);
   } catch (err) {
     console.error("[ensure-pilot-seed] hosted DB open/sync failed", err);
     process.exit(1);
