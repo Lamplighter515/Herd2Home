@@ -39,14 +39,14 @@ Open [http://localhost:3000](http://localhost:3000) — guests go to the public 
 | [/shop/sugar-creek-livestock](http://localhost:3000/shop/sugar-creek-livestock) | Sugar Creek shop |
 | [/shop/white-river-pastures](http://localhost:3000/shop/white-river-pastures) | White River shop |
 | [/shop/cart](http://localhost:3000/shop/cart) | Cart (one farm per order) |
-| [/shop/checkout](http://localhost:3000/shop/checkout) | Buyer info, pickup choice, place reservation |
+| [/shop/checkout](http://localhost:3000/shop/checkout) | Buyer info, pickup choice, submit pending request |
 
 **Sale modes in the shop**
 
 - **Inspected retail** — freezer packages sold by cut/weight; add to cart normally.
 - **Custom-exempt live shares** — reserve a quarter / half / whole of a living animal and name owners on the roster. Not sold by the pound.
 
-Pickup is **on-farm** or **butcher/locker** when the farm has a locker on file. Checkout creates a reserved order and stub Stripe id; packages move to `RESERVED`. Buyers can opt in to **pickup SMS** (phone required when checked).
+Pickup is **on-farm** or **butcher/locker** when the farm has a locker on file. Public checkout creates a **pending reservation request** (`DRAFT`) — inventory and share capacity are not held until the farm confirms. Buyers can opt in to **pickup SMS** (phone required when checked).
 
 ### SMS pickup reminders
 
@@ -69,17 +69,20 @@ TWILIO_FROM_NUMBER=          # E.164, e.g. +15551234567
 
 # Optional
 TWILIO_STATUS_CALLBACK_URL=  # Twilio delivery status callback
-SMS_CRON_SECRET=             # Protects /api/sms/day-before
+SMS_CRON_SECRET=             # Required for /api/sms/day-before (fail closed if unset)
+PILOT_PASSWORD=              # Required for db:seed / first hosted start (min 10 chars)
 ```
 
-Point the Twilio number’s inbound webhook at `https://<host>/api/sms/inbound` for STOP handling. Signature validation is documented as a production follow-up on that route.
+Point the Twilio number’s inbound webhook at `https://<host>/api/sms/inbound` for STOP handling. Hosted requests require a valid Twilio signature; local/dev may skip.
 
 ### Seed farmer login
+
+Set `PILOT_PASSWORD` in `.env`, then run `pnpm db:seed`.
 
 | Field    | Value                     |
 | -------- | ------------------------- |
 | Email    | `nathan@herd2home.local`  |
-| Password | `pilot1234`               |
+| Password | value of `PILOT_PASSWORD` |
 
 Ops UI: [/login](http://localhost:3000/login) → dashboard, herd, processor, freezer, butchers, checkout (farm-side order list). Seed creates **3 Indiana pilot farms**. Use the farm switcher in the header. Each farm page links to its public shop (`/shop/[slug]`).
 

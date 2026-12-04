@@ -10,32 +10,35 @@ export default async function OrderConfirmationPage({
   params: Promise<{ orderId: string }>;
   searchParams: Promise<{ also?: string }>;
 }) {
-  const { orderId } = await params;
+  const { orderId: accessToken } = await params;
   const { also } = await searchParams;
-  const alsoIds = also ? also.split(",").filter(Boolean) : [];
+  const alsoTokens = also ? also.split(",").filter(Boolean) : [];
+  const tokens = [accessToken, ...alsoTokens].filter((t) => t.length >= 20);
+
+  if (tokens.length === 0) notFound();
 
   const orders = await prisma.buyerOrder.findMany({
-    where: { id: { in: [orderId, ...alsoIds] } },
+    where: { accessToken: { in: tokens } },
     include: {
       farm: true,
       butcher: true,
       items: true,
-      shareOwners: true,
-      smsEvents: { orderBy: { createdAt: "asc" } },
     },
     orderBy: { createdAt: "asc" },
   });
 
   if (orders.length === 0) notFound();
   const primary = orders[0];
+  const pending = primary.status === "DRAFT";
 
   return (
     <div className="shop-shell shop-section shop-confirm">
-      <p className="shop-kicker">Reservation confirmed</p>
+      <p className="shop-kicker">{pending ? "Request received" : "Reservation update"}</p>
       <h1>Thanks, {primary.buyerName}</h1>
       <p className="shop-hero-lede">
-        {primary.farm.name} has your order. Payment is stubbed for the pilot — inventory and share
-        roster are reserved.
+        {pending
+          ? `${primary.farm.name} received your reservation request. Inventory and shares are not held until the farm confirms — this is not a paid commitment.`
+          : `${primary.farm.name} has updated your order.`}
       </p>
 
       {orders.map((order) => (
@@ -43,12 +46,10 @@ export default async function OrderConfirmationPage({
           <h2>{CHECKOUT_MODE_LABELS[order.checkoutMode]}</h2>
           <p className="shop-muted">
             {PICKUP_LABELS[order.pickupType]}
-            {order.butcher ? ` · ${order.butcher.name}` : ` · ${order.farm.city}`} · {order.status}
+            {order.butcher ? ` · ${order.butcher.name}` : ` · ${order.farm.city}`} ·{" "}
+            {order.status === "DRAFT" ? "pending request" : order.status}
           </p>
-          <p className="shop-mono">Ref {order.id}</p>
-          {order.stripePaymentIntentId ? (
-            <p className="shop-mono shop-muted">Stripe stub · {order.stripePaymentIntentId}</p>
-          ) : null}
+          <p className="shop-mono">Ref {order.accessToken.slice(0, 10)}…</p>
 
           {order.items.length > 0 ? (
             <ul className="shop-confirm-list">
@@ -60,41 +61,13 @@ export default async function OrderConfirmationPage({
             </ul>
           ) : null}
 
-          {order.shareOwners.length > 0 ? (
-            <div>
-              <h3>Share owners</h3>
-              <ul className="shop-confirm-list">
-                {order.shareOwners.map((owner) => (
-                  <li key={owner.id}>
-                    {owner.name} — {owner.sharePct}%
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-
           {order.smsOptIn ? (
             <p className="shop-muted">
-              You opted in to pickup texts
-              {order.buyerPhone ? ` at ${order.buyerPhone}` : ""}.
+              You asked for pickup texts if the farm confirms this request.
             </p>
           ) : (
-            <p className="shop-muted">No SMS opt-in on this reservation.</p>
+            <p className="shop-muted">No SMS opt-in on this request.</p>
           )}
-
-          {order.smsEvents.length > 0 ? (
-            <div>
-              <h3>Pickup messages</h3>
-              <ul className="shop-confirm-list">
-                {order.smsEvents.map((ev) => (
-                  <li key={ev.id}>
-                    {ev.kind.replaceAll("_", " ").toLowerCase()} —{" "}
-                    {ev.status === "QUEUED_DEV" ? "queued (dev)" : ev.status.toLowerCase()}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
         </section>
       ))}
 

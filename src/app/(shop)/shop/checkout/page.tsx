@@ -41,8 +41,8 @@ export default async function CheckoutPage({
       <header className="shop-section-head">
         <h1>Checkout</h1>
         <p>
-          {resolved.farm.name} · reserve your order. Stripe stays stubbed for the pilot; packages and
-          shares are still held.
+          {resolved.farm.name} · submit a reservation request. Inventory and shares are not held
+          until the farm confirms — this is not a paid order.
         </p>
       </header>
 
@@ -53,7 +53,7 @@ export default async function CheckoutPage({
       ) : null}
       {error === "contact" ? (
         <p className="shop-error" role="alert">
-          Add an email or phone so the farm can reach you.
+          Add a valid email or phone so the farm can reach you.
         </p>
       ) : null}
       {error === "butcher" ? (
@@ -69,6 +69,11 @@ export default async function CheckoutPage({
       {error === "sms-phone" ? (
         <p className="shop-error" role="alert">
           Enter a phone number to opt in to pickup text messages.
+        </p>
+      ) : null}
+      {error === "rate" ? (
+        <p className="shop-error" role="alert">
+          Too many checkout attempts. Wait a few minutes and try again.
         </p>
       ) : null}
 
@@ -192,16 +197,16 @@ export default async function CheckoutPage({
         </div>
 
         <div className="shop-pay-stub">
-          <strong>Payment stub</strong>
+          <strong>Pending request — not a charge</strong>
           <p>
-            Stripe capture is not live yet. Submitting reserves your retail packages and/or live
-            share and stores a stub payment id for the pilot.
+            Submitting sends a reservation request to the farm. Packages stay available and share
+            capacity is unchanged until they confirm. Stripe is not charged.
           </p>
         </div>
 
         <div className="shop-hero-cta">
           <button type="submit" className="shop-btn shop-btn-primary">
-            Place reservation
+            Submit request
           </button>
           <Link href="/shop/cart" className="shop-btn shop-btn-ghost">
             Back to cart

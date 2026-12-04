@@ -530,6 +530,8 @@ model FreezerPackage {
 
 model BuyerOrder {
   id                    String          @id @default(cuid())
+  /// Unguessable token required to view the public confirmation page.
+  accessToken           String          @unique @default(cuid())
   farmId                String
   butcherId             String?
   buyerName             String

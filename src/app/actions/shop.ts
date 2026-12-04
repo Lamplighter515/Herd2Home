@@ -1,9 +1,12 @@
 "use server";
 
+import { createHash, randomBytes } from "crypto";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { CheckoutMode, OrderStatus, PackageStatus, PickupType } from "@prisma/client";
+import { CheckoutMode, OrderStatus, PickupType } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { takeRateLimit } from "@/lib/rate-limit";
 import {
   emptyCart,
   packageLabel,
@@ -22,6 +25,26 @@ function parseSharePct(raw: FormDataEntryValue | null): ShareCartItem["sharePct"
   const n = Number(raw);
   if (n === 25 || n === 50 || n === 100) return n;
   return null;
+}
+
+function newAccessToken(): string {
+  return randomBytes(32).toString("base64url");
+}
+
+function isValidEmail(value: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value) && value.length <= 254;
+}
+
+function isValidPhone(value: string): boolean {
+  const digits = value.replace(/\D/g, "");
+  return digits.length >= 10 && digits.length <= 15 && value.length <= 32;
+}
+
+async function clientKey(): Promise<string> {
+  const h = await headers();
+  const fwd = h.get("x-forwarded-for")?.split(",")[0]?.trim();
+  const ip = fwd || h.get("x-real-ip") || "unknown";
+  return createHash("sha256").update(ip).digest("hex").slice(0, 32);
 }
 
 async function mutateCart(mutator: (cart: CartState) => CartState | { error: string }) {
@@ -102,7 +125,6 @@ export async function addShareToCartAction(formData: FormData) {
     if (cart.farmSlug && cart.farmSlug !== farmSlug) {
       return { error: "mixed" };
     }
-    // One share line per animal
     const without = cart.items.filter(
       (i) => !(i.kind === "share" && i.animalId === animalId),
     );
@@ -137,7 +159,21 @@ export async function clearCartAction() {
   redirect("/shop");
 }
 
+/**
+ * Public checkout creates a *pending reservation request* (DRAFT).
+ * It does not reserve freezer inventory, alter share roster capacity,
+ * or create a payment commitment.
+ */
 export async function placeOrderAction(formData: FormData) {
+  const key = await clientKey();
+  const limited = takeRateLimit(`shop-checkout:${key}`, {
+    limit: 8,
+    windowMs: 15 * 60 * 1000,
+  });
+  if (!limited.ok) {
+    redirect("/shop/checkout?error=rate");
+  }
+
   const cart = await readCart();
   const resolved = await resolveCart(cart);
 
@@ -149,12 +185,15 @@ export async function placeOrderAction(formData: FormData) {
   }
 
   const buyerName = String(formData.get("buyerName") ?? "").trim();
-  const buyerEmail = String(formData.get("buyerEmail") ?? "").trim() || null;
-  const buyerPhone = String(formData.get("buyerPhone") ?? "").trim() || null;
+  const buyerEmailRaw = String(formData.get("buyerEmail") ?? "").trim();
+  const buyerPhoneRaw = String(formData.get("buyerPhone") ?? "").trim();
+  const buyerEmail = buyerEmailRaw || null;
+  const buyerPhone = buyerPhoneRaw || null;
   const smsOptIn = String(formData.get("smsOptIn") ?? "") === "on";
-  const notes = String(formData.get("notes") ?? "").trim() || null;
+  const notesRaw = String(formData.get("notes") ?? "").trim();
+  const notes = notesRaw ? notesRaw.slice(0, 500) : null;
   const pickupWindowNotes =
-    String(formData.get("pickupWindowNotes") ?? "").trim() || notes;
+    String(formData.get("pickupWindowNotes") ?? "").trim().slice(0, 300) || notes;
   const pickupDateRaw = String(formData.get("pickupDate") ?? "").trim();
   const pickupDate =
     pickupDateRaw && !Number.isNaN(new Date(`${pickupDateRaw}T12:00:00`).getTime())
@@ -165,10 +204,16 @@ export async function placeOrderAction(formData: FormData) {
   const butcherIdRaw = String(formData.get("butcherId") ?? "");
   const butcherId = pickupType === PickupType.BUTCHER && butcherIdRaw ? butcherIdRaw : null;
 
-  if (!buyerName) {
+  if (!buyerName || buyerName.length < 2 || buyerName.length > 80) {
     redirect("/shop/checkout?error=name");
   }
   if (!buyerEmail && !buyerPhone) {
+    redirect("/shop/checkout?error=contact");
+  }
+  if (buyerEmail && !isValidEmail(buyerEmail)) {
+    redirect("/shop/checkout?error=contact");
+  }
+  if (buyerPhone && !isValidPhone(buyerPhone)) {
     redirect("/shop/checkout?error=contact");
   }
   if (smsOptIn && !buyerPhone) {
@@ -184,78 +229,15 @@ export async function placeOrderAction(formData: FormData) {
   }
 
   const farmId = resolved.farm.id;
-  const orderIds: string[] = [];
+  const accessTokens: string[] = [];
 
-  await prisma.$transaction(async (tx) => {
-    if (resolved.retail.length > 0) {
-      const stubPi = `pi_stub_${Date.now().toString(36)}`;
-      const order = await tx.buyerOrder.create({
-        data: {
-          farmId,
-          butcherId,
-          buyerName,
-          buyerEmail,
-          buyerPhone,
-          smsOptIn,
-          pickupDate,
-          pickupWindowNotes,
-          checkoutMode: CheckoutMode.INSPECTED_RETAIL,
-          pickupType,
-          status: OrderStatus.RESERVED,
-          stripePaymentIntentId: stubPi,
-          notes,
-          items: {
-            create: resolved.retail.map(({ pkg }) => ({
-              packageId: pkg.id,
-              label: packageLabel(pkg),
-              quantity: 1,
-            })),
-          },
-        },
-      });
-      await tx.freezerPackage.updateMany({
-        where: { id: { in: resolved.retail.map((r) => r.pkg.id) } },
-        data: { status: PackageStatus.RESERVED },
-      });
-      orderIds.push(order.id);
-    }
-
-    if (resolved.shares.length > 0) {
-      for (const row of resolved.shares) {
-        const ownerField = `owners_${row.animal.id}`;
-        const ownersRaw = String(formData.get(ownerField) ?? "").trim();
-        const ownerNames = ownersRaw
-          .split(/[\n,]+/)
-          .map((s) => s.trim())
-          .filter(Boolean);
-        if (ownerNames.length === 0) {
-          throw new Error("SHARE_OWNERS");
-        }
-
-        // Re-check remaining inside transaction
-        const fresh = await tx.animal.findUnique({
-          where: { id: row.animal.id },
-          include: { shareRoster: true },
-        });
-        if (
-          !fresh ||
-          !fresh.listedForShare ||
-          !(
-            fresh.status === "PASTURE" ||
-            fresh.status === "ON_FARM" ||
-            fresh.status === "RESERVED_SHARE"
-          )
-        ) {
-          throw new Error("SHARE_GONE");
-        }
-        if (row.item.sharePct > remainingSharePct(fresh)) {
-          throw new Error("SHARE_FULL");
-        }
-
-        const stubPi = `pi_stub_share_${Date.now().toString(36)}`;
-        const pctEach = row.item.sharePct / ownerNames.length;
-        const order = await tx.buyerOrder.create({
+  await prisma
+    .$transaction(async (tx) => {
+      if (resolved.retail.length > 0) {
+        const accessToken = newAccessToken();
+        await tx.buyerOrder.create({
           data: {
+            accessToken,
             farmId,
             butcherId,
             buyerName,
@@ -264,41 +246,109 @@ export async function placeOrderAction(formData: FormData) {
             smsOptIn,
             pickupDate,
             pickupWindowNotes,
-            checkoutMode: CheckoutMode.CUSTOM_EXEMPT_SHARE,
+            checkoutMode: CheckoutMode.INSPECTED_RETAIL,
             pickupType,
-            status: OrderStatus.RESERVED,
-            stripePaymentIntentId: stubPi,
+            status: OrderStatus.DRAFT,
+            stripePaymentIntentId: null,
             notes:
               notes ??
-              `Custom-exempt ${shareLabel(row.item.sharePct).toLowerCase()} of ${fresh.tag} — deposit ${sharePriceCents(fresh, row.item.sharePct)} cents stub`,
+              "Pending reservation request — inventory not held until the farm confirms.",
             items: {
-              create: [
-                {
-                  label: `${shareLabel(row.item.sharePct)} · ${fresh.tag} (live share)`,
-                  quantity: 1,
-                },
-              ],
-            },
-            shareOwners: {
-              create: ownerNames.map((name) => ({
-                animalId: fresh.id,
-                name,
-                sharePct: pctEach,
+              create: resolved.retail.map(({ pkg }) => ({
+                packageId: pkg.id,
+                label: packageLabel(pkg),
+                quantity: 1,
               })),
             },
           },
         });
-        orderIds.push(order.id);
+        // Intentionally do NOT mark packages RESERVED.
+        accessTokens.push(accessToken);
       }
-    }
-  }).catch((err: unknown) => {
-    const code = err instanceof Error ? err.message : "";
-    if (code === "SHARE_OWNERS") redirect("/shop/checkout?error=owners");
-    if (code === "SHARE_GONE" || code === "SHARE_FULL") redirect("/shop/cart?error=stale");
-    throw err;
-  });
+
+      if (resolved.shares.length > 0) {
+        for (const row of resolved.shares) {
+          const ownerField = `owners_${row.animal.id}`;
+          const ownersRaw = String(formData.get(ownerField) ?? "").trim();
+          const ownerNames = ownersRaw
+            .split(/[\n,]+/)
+            .map((s) => s.trim().slice(0, 80))
+            .filter(Boolean)
+            .slice(0, 8);
+          if (ownerNames.length === 0) {
+            throw new Error("SHARE_OWNERS");
+          }
+
+          const fresh = await tx.animal.findUnique({
+            where: { id: row.animal.id },
+            include: { shareRoster: true },
+          });
+          if (
+            !fresh ||
+            !fresh.listedForShare ||
+            !(
+              fresh.status === "PASTURE" ||
+              fresh.status === "ON_FARM" ||
+              fresh.status === "RESERVED_SHARE"
+            )
+          ) {
+            throw new Error("SHARE_GONE");
+          }
+          if (row.item.sharePct > remainingSharePct(fresh)) {
+            throw new Error("SHARE_FULL");
+          }
+
+          const accessToken = newAccessToken();
+          await tx.buyerOrder.create({
+            data: {
+              accessToken,
+              farmId,
+              butcherId,
+              buyerName,
+              buyerEmail,
+              buyerPhone,
+              smsOptIn,
+              pickupDate,
+              pickupWindowNotes,
+              checkoutMode: CheckoutMode.CUSTOM_EXEMPT_SHARE,
+              pickupType,
+              status: OrderStatus.DRAFT,
+              stripePaymentIntentId: null,
+              notes: [
+                notes,
+                `Pending share request: ${shareLabel(row.item.sharePct)} of ${fresh.tag}`,
+                `Requested deposit stub ${sharePriceCents(fresh, row.item.sharePct)} cents`,
+                `Requested owners: ${ownerNames.join(", ")}`,
+                "Share roster and inventory are not changed until the farm confirms.",
+              ]
+                .filter(Boolean)
+                .join(" · ")
+                .slice(0, 1000),
+              items: {
+                create: [
+                  {
+                    label: `${shareLabel(row.item.sharePct)} · ${fresh.tag} (pending request)`,
+                    quantity: 1,
+                  },
+                ],
+              },
+            },
+          });
+          // Intentionally do NOT write ShareOwner rows (would consume capacity).
+          accessTokens.push(accessToken);
+        }
+      }
+    })
+    .catch((err: unknown) => {
+      const code = err instanceof Error ? err.message : "";
+      if (code === "SHARE_OWNERS") redirect("/shop/checkout?error=owners");
+      if (code === "SHARE_GONE" || code === "SHARE_FULL") redirect("/shop/cart?error=stale");
+      throw err;
+    });
 
   await writeCart(emptyCart());
   revalidatePath("/shop");
-  redirect(`/shop/order/${orderIds[0]}${orderIds.length > 1 ? `?also=${orderIds.slice(1).join(",")}` : ""}`);
+  redirect(
+    `/shop/order/${accessTokens[0]}${accessTokens.length > 1 ? `?also=${accessTokens.slice(1).join(",")}` : ""}`,
+  );
 }

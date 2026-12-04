@@ -1,63 +1,71 @@
 import { NextResponse } from "next/server";
 import { isStopKeyword, normalizePhone, recordOptOut } from "@/lib/sms";
+import {
+  allowUnsignedTwilioWebhook,
+  validateTwilioSignature,
+} from "@/lib/twilio-validate";
+
+const emptyTwiml = `<?xml version="1.0" encoding="UTF-8"?><Response></Response>`;
 
 /**
- * Twilio inbound SMS webhook (Messaging → "A message comes in").
- *
- * Configure the webhook URL to: https://<your-host>/api/sms/inbound
- *
- * Dev: accepts form-urlencoded Twilio payloads without signature validation.
- * Production: set TWILIO_AUTH_TOKEN and validate X-Twilio-Signature before trusting
- * the body (not implemented in this pilot stub — add before public numbers).
- *
- * STOP / STOPALL / UNSUBSCRIBE / CANCEL / END / QUIT → global phone opt-out.
+ * Twilio inbound SMS webhook for STOP / opt-out.
+ * Production requires a valid X-Twilio-Signature; local/dev may skip.
  */
 export async function POST(request: Request) {
   const contentType = request.headers.get("content-type") ?? "";
-  let from = "";
-  let body = "";
+  const url = request.url;
+  let params: Record<string, string> = {};
 
   if (contentType.includes("application/x-www-form-urlencoded")) {
     const form = await request.formData();
-    from = String(form.get("From") ?? "");
-    body = String(form.get("Body") ?? "");
+    for (const [key, value] of form.entries()) {
+      if (typeof value === "string") params[key] = value;
+    }
   } else if (contentType.includes("application/json")) {
-    const json = (await request.json()) as { From?: string; Body?: string };
-    from = String(json.From ?? "");
-    body = String(json.Body ?? "");
+    const json = (await request.json()) as Record<string, unknown>;
+    for (const [key, value] of Object.entries(json)) {
+      if (value != null) params[key] = String(value);
+    }
   } else {
     const text = await request.text();
-    const params = new URLSearchParams(text);
-    from = params.get("From") ?? "";
-    body = params.get("Body") ?? "";
+    const parsed = new URLSearchParams(text);
+    params = Object.fromEntries(parsed.entries());
   }
 
+  const authToken = process.env.TWILIO_AUTH_TOKEN?.trim() ?? "";
+  const signature = request.headers.get("x-twilio-signature");
+  const unsignedOk = allowUnsignedTwilioWebhook();
+
+  if (!unsignedOk) {
+    if (!authToken) {
+      return NextResponse.json({ error: "twilio_not_configured" }, { status: 503 });
+    }
+    if (!validateTwilioSignature({ authToken, signature, url, params })) {
+      return NextResponse.json({ error: "invalid_signature" }, { status: 403 });
+    }
+  }
+
+  const from = params.From ?? "";
+  const body = params.Body ?? "";
   const phone = normalizePhone(from);
   if (!phone) {
-    return new NextResponse(
-      `<?xml version="1.0" encoding="UTF-8"?><Response></Response>`,
-      { status: 200, headers: { "Content-Type": "text/xml" } },
-    );
+    return new NextResponse(emptyTwiml, {
+      status: 200,
+      headers: { "Content-Type": "text/xml" },
+    });
   }
 
   if (isStopKeyword(body)) {
     await recordOptOut(phone, "STOP");
-    console.info("[sms:opt-out]", { phone, body: body.trim() });
+    console.info("[sms:opt-out]", { phone });
   }
 
-  // Empty TwiML — Twilio STOP handling on long codes may also auto-reply.
-  return new NextResponse(
-    `<?xml version="1.0" encoding="UTF-8"?><Response></Response>`,
-    { status: 200, headers: { "Content-Type": "text/xml" } },
-  );
+  return new NextResponse(emptyTwiml, {
+    status: 200,
+    headers: { "Content-Type": "text/xml" },
+  });
 }
 
 export async function GET() {
-  return NextResponse.json({
-    ok: true,
-    route: "/api/sms/inbound",
-    purpose: "Twilio inbound webhook for STOP/opt-out",
-    stopKeywords: ["STOP", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT"],
-    note: "POST form fields From + Body. Signature validation is a production follow-up.",
-  });
+  return NextResponse.json({ error: "method_not_allowed" }, { status: 405 });
 }

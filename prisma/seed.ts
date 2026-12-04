@@ -20,6 +20,9 @@ import {
   SmsTemplateKind,
 } from "@prisma/client";
 import { hashSync } from "bcryptjs";
+import { config as loadEnv } from "dotenv";
+
+loadEnv();
 
 const DEFAULT_READY_TEMPLATE =
   "Hi {{buyerName}} — your order from {{farmName}} is ready for pickup at {{pickupAddress}}. {{pickupWindow}} Reply STOP to opt out. Ref {{orderRef}}";
@@ -28,7 +31,21 @@ const DEFAULT_DAY_BEFORE_TEMPLATE =
 
 const prisma = new PrismaClient();
 
+function resolvePilotPassword(): string {
+  const fromEnv = process.env.PILOT_PASSWORD?.trim();
+  if (fromEnv && fromEnv.length >= 10) return fromEnv;
+  if (process.env.CURSOR_APP_ID || process.env.NODE_ENV === "production") {
+    throw new Error(
+      "PILOT_PASSWORD (min 10 chars) is required to seed in production / Cursor hosting.",
+    );
+  }
+  // Local-only fallback when .env has no PILOT_PASSWORD — never used on published builds.
+  return "local-dev-only-pass";
+}
+
 async function main() {
+  const pilotPassword = resolvePilotPassword();
+
   await prisma.orderSmsEvent.deleteMany();
   await prisma.smsOptOut.deleteMany();
   await prisma.farmSmsTemplate.deleteMany();
@@ -57,7 +74,7 @@ async function main() {
   await prisma.farm.deleteMany();
   await prisma.user.deleteMany();
 
-  const passwordHash = hashSync("pilot1234", 10);
+  const passwordHash = hashSync(pilotPassword, 10);
   const nathan = await prisma.user.create({
     data: {
       email: "nathan@herd2home.local",
@@ -820,7 +837,9 @@ async function main() {
 
   void hogBarrow;
 
-  console.log("Seeded herd v1.1 + cost + public shop. Login: nathan@herd2home.local / pilot1234");
+  console.log(
+    "Seeded herd v1.1 + cost + public shop. Login email: nathan@herd2home.local (password from PILOT_PASSWORD).",
+  );
   console.log("Demo animals: C-101 share roster, C-102 booked retail, C-110 in withdrawal, C-90 pregnant, C-201 calf");
   console.log("Costs: North Pasture hay + finishing feed allocated equal per head");
   console.log("Public shop: /shop · Farm example: /shop/hughes-family-farm");
