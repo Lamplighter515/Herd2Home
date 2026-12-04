@@ -35,7 +35,11 @@ export default async function LoginPage({
               autoComplete="current-password"
             />
           </div>
-          {params.error ? (
+          {params.error === "rate" ? (
+            <p className="text-sm font-semibold text-red-700">
+              Too many sign-in attempts. Wait a few minutes and try again.
+            </p>
+          ) : params.error ? (
             <p className="text-sm font-semibold text-red-700">Invalid email or password.</p>
           ) : null}
           <button type="submit" className="btn w-full">

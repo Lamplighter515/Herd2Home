@@ -285,12 +285,12 @@ export async function sendOrderPickupSms(opts: {
   });
 
   if (!twilioConfigured()) {
+    // Do not log phone numbers or message bodies (PII) in any environment.
     console.info("[sms:dev-stub]", {
       kind: opts.kind,
-      to: phone,
       farmId: order.farmId,
       orderId: order.id,
-      body,
+      bodyChars: body.length,
     });
     const event = await prisma.orderSmsEvent.create({
       data: {
