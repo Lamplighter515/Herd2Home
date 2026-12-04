@@ -15,7 +15,7 @@ export default function ShopLayout({ children }: { children: React.ReactNode }) 
             </p>
           </div>
           <div className="shop-footer-links">
-            <a href="/login">Farm sign-in</a>
+            <span>Operator portal is separate</span>
             <a href="/shop">Browse farms</a>
           </div>
         </div>

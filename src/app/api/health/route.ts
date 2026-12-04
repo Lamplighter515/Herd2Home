@@ -1,22 +1,22 @@
 import { NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 
 export const dynamic = "force-dynamic";
 
-/** Lightweight readiness probe for hosted boot diagnosis. */
-export async function GET() {
+/**
+ * Lightweight readiness probe.
+ * Optional hardening: when HEALTHCHECK_TOKEN is set, require x-health-token header.
+ */
+export async function GET(request: NextRequest) {
+  const expected = process.env.HEALTHCHECK_TOKEN?.trim();
+  if (expected && request.headers.get("x-health-token") !== expected) {
+    return NextResponse.json({ ok: false }, { status: 401 });
+  }
   try {
-    const users = await prisma.user.count();
-    return NextResponse.json({
-      ok: true,
-      databaseUrl:
-        process.env.CURSOR_APP_ID || process.env.NODE_ENV === "production"
-          ? "file:/tmp/herd2home.db"
-          : "local",
-      users,
-    });
-  } catch (err) {
-    const message = err instanceof Error ? err.message : "db error";
-    return NextResponse.json({ ok: false, error: message }, { status: 503 });
+    await prisma.$queryRaw`SELECT 1`;
+    return NextResponse.json({ ok: true });
+  } catch {
+    return NextResponse.json({ ok: false }, { status: 503 });
   }
 }

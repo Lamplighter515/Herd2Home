@@ -22,6 +22,7 @@ const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "
 /** Server-only asset (blocked from HTTP in proxy). Not under public/ or data/. */
 const packedSeed = path.join(projectRoot, "server-assets", "pilot-seed.bin");
 const hostedDbPath = "/tmp/herd2home.db";
+const MIN_PILOT_PASSWORD_LEN = 14;
 
 function isHostedOrProduction() {
   return Boolean(process.env.CURSOR_APP_ID) || process.env.NODE_ENV === "production";
@@ -58,6 +59,20 @@ function run(cmd, args, { fatal = true } = {}) {
   return true;
 }
 
+function validateStrongPilotPassword(password) {
+  if (password.length < MIN_PILOT_PASSWORD_LEN) {
+    throw new Error(
+      `PILOT_PASSWORD must be at least ${MIN_PILOT_PASSWORD_LEN} characters on hosted/production boot.`,
+    );
+  }
+  // Require mixed character classes to reduce online guessing risk for the shared operator account.
+  if (!/[a-z]/.test(password) || !/[A-Z]/.test(password) || !/\d/.test(password)) {
+    throw new Error(
+      "PILOT_PASSWORD must include uppercase, lowercase, and number characters.",
+    );
+  }
+}
+
 async function requireAndSyncPilotPassword(prisma, password) {
   const bcrypt = require("bcryptjs");
   const hash = await bcrypt.hash(password, 10);
@@ -82,6 +97,7 @@ if (isHostedOrProduction() && existsSync(packedSeed)) {
     );
     process.exit(1);
   }
+  validateStrongPilotPassword(pilotPassword);
 
   if (!existsSync(hostedDbPath)) {
     copyFileSync(packedSeed, hostedDbPath);
