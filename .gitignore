@@ -42,9 +42,8 @@ yarn-error.log*
 
 /src/generated/prisma
 
-# prisma / local sqlite (packaged pilot seed lives at data/pilot-seed.sqlite)
+# prisma / local sqlite (packaged pilot seed: server-assets/pilot-seed.bin)
 /prisma/dev.db
 /prisma/dev.db-journal
 *.db
 *.db-journal
-!data/pilot-seed.sqlite
