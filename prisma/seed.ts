@@ -17,12 +17,38 @@ import {
   PregnancyStatus,
   CostCategory,
   CostAllocationMethod,
+  SmsTemplateKind,
 } from "@prisma/client";
 import { hashSync } from "bcryptjs";
+import { config as loadEnv } from "dotenv";
+
+loadEnv();
+
+const DEFAULT_READY_TEMPLATE =
+  "Hi {{buyerName}} — your order from {{farmName}} is ready for pickup at {{pickupAddress}}. {{pickupWindow}} Reply STOP to opt out. Ref {{orderRef}}";
+const DEFAULT_DAY_BEFORE_TEMPLATE =
+  "Reminder from {{farmName}}: pickup tomorrow at {{pickupAddress}}. {{pickupWindow}} Reply STOP to opt out. Ref {{orderRef}}";
 
 const prisma = new PrismaClient();
 
+function resolvePilotPassword(): string {
+  const fromEnv = process.env.PILOT_PASSWORD?.trim();
+  if (fromEnv && fromEnv.length >= 10) return fromEnv;
+  if (process.env.CURSOR_APP_ID || process.env.NODE_ENV === "production") {
+    throw new Error(
+      "PILOT_PASSWORD (min 10 chars) is required to seed in production / Cursor hosting.",
+    );
+  }
+  // Local-only fallback when .env has no PILOT_PASSWORD — never used on published builds.
+  return "local-dev-only-pass";
+}
+
 async function main() {
+  const pilotPassword = resolvePilotPassword();
+
+  await prisma.orderSmsEvent.deleteMany();
+  await prisma.smsOptOut.deleteMany();
+  await prisma.farmSmsTemplate.deleteMany();
   await prisma.costAllocation.deleteMany();
   await prisma.costEntry.deleteMany();
   await prisma.animalShareSlot.deleteMany();
@@ -48,7 +74,7 @@ async function main() {
   await prisma.farm.deleteMany();
   await prisma.user.deleteMany();
 
-  const passwordHash = hashSync("pilot1234", 10);
+  const passwordHash = hashSync(pilotPassword, 10);
   const nathan = await prisma.user.create({
     data: {
       email: "nathan@herd2home.local",
@@ -61,25 +87,40 @@ async function main() {
     prisma.farm.create({
       data: {
         name: "Hughes Family Farm",
+        slug: "hughes-family-farm",
         city: "Lebanon",
         county: "Boone",
         state: "IN",
+        pickupAddress: "4821 N State Road 39",
+        tagline: "Grass-finished cattle & pasture hogs from Boone County",
+        about:
+          "Three generations on the same ground outside Lebanon. We finish animals on pasture and sell inspected cuts for farm or locker pickup — plus custom-exempt live shares when a steer is ready.",
       },
     }),
     prisma.farm.create({
       data: {
         name: "Sugar Creek Livestock",
+        slug: "sugar-creek-livestock",
         city: "Crawfordsville",
         county: "Montgomery",
         state: "IN",
+        pickupAddress: "900 E Market St",
+        tagline: "Sheep & goats raised along Sugar Creek",
+        about:
+          "Small mixed flock in Montgomery County. Inspected lamb packages when freezer stock lands; live share bookings for custom processing.",
       },
     }),
     prisma.farm.create({
       data: {
         name: "White River Pastures",
+        slug: "white-river-pastures",
         city: "Martinsville",
         county: "Morgan",
         state: "IN",
+        pickupAddress: "210 River Road",
+        tagline: "Pasture poultry near the White River",
+        about:
+          "Seasonal broiler batches for local families. Whole birds and parts sold as inspected retail for on-farm pickup.",
       },
     }),
   ]);
@@ -87,6 +128,20 @@ async function main() {
   for (const farm of farms) {
     await prisma.farmMembership.create({
       data: { userId: nathan.id, farmId: farm.id, role: "owner" },
+    });
+    await prisma.farmSmsTemplate.createMany({
+      data: [
+        {
+          farmId: farm.id,
+          kind: SmsTemplateKind.READY_FOR_PICKUP,
+          body: DEFAULT_READY_TEMPLATE,
+        },
+        {
+          farmId: farm.id,
+          kind: SmsTemplateKind.DAY_BEFORE,
+          body: DEFAULT_DAY_BEFORE_TEMPLATE,
+        },
+      ],
     });
   }
 
@@ -206,6 +261,8 @@ async function main() {
       notes: "Custom-exempt share animal — rostered",
       availableForSale: true,
       salePath: SalePath.CUSTOM_EXEMPT_SHARE,
+      listedForShare: true,
+      sharePriceCents: 180000,
       listedAt: new Date("2026-09-15"),
       targetReadyDate: new Date("2027-01-10"),
       sharePortion: SharePortion.HALF,
@@ -473,7 +530,7 @@ async function main() {
   await prisma.lot.create({
     data: { farmId: sugar.id, name: "Creek Bottom Sheep", species: Species.SHEEP },
   });
-  await prisma.animal.create({
+  const sugarEwe = await prisma.animal.create({
     data: {
       farmId: sugar.id,
       tag: "S-12",
@@ -483,26 +540,33 @@ async function main() {
       animalClass: AnimalClass.EWE,
       status: AnimalStatus.ON_FARM,
       notes: "Starter ewe for Sugar Creek",
+      availableForSale: true,
+      salePath: SalePath.CUSTOM_EXEMPT_SHARE,
+      listedForShare: true,
+      sharePriceCents: 45000,
+      listedAt: new Date("2026-11-01"),
       statusHistory: { create: { toStatus: AnimalStatus.ON_FARM, notes: "Seeded" } },
     },
   });
-  await prisma.animal.create({
+  const sugarFreezer = await prisma.animal.create({
     data: {
       farmId: sugar.id,
-      tag: "G-3",
-      species: Species.GOATS,
+      tag: "S-20",
+      species: Species.SHEEP,
       sex: "wether",
       sexEnum: AnimalSex.CASTRATE,
       animalClass: AnimalClass.WETHER,
-      status: AnimalStatus.ON_FARM,
-      statusHistory: { create: { toStatus: AnimalStatus.ON_FARM, notes: "Seeded" } },
+      status: AnimalStatus.IN_FREEZER,
+      notes: "Inspected lamb packages available",
+      statusHistory: { create: { toStatus: AnimalStatus.IN_FREEZER, notes: "Seeded" } },
     },
   });
+  void sugarEwe;
 
   await prisma.lot.create({
     data: { farmId: white.id, name: "Pasture Broilers", species: Species.POULTRY },
   });
-  await prisma.animal.create({
+  const broiler = await prisma.animal.create({
     data: {
       farmId: white.id,
       tag: "P-batch-01",
@@ -510,9 +574,9 @@ async function main() {
       sex: "mixed",
       sexEnum: AnimalSex.UNKNOWN,
       animalClass: AnimalClass.OTHER,
-      status: AnimalStatus.ON_FARM,
-      notes: "100-bird PPIA-exempt batch placeholder",
-      statusHistory: { create: { toStatus: AnimalStatus.ON_FARM, notes: "Seeded" } },
+      status: AnimalStatus.IN_FREEZER,
+      notes: "Processed broiler batch — retail birds in freezer",
+      statusHistory: { create: { toStatus: AnimalStatus.IN_FREEZER, notes: "Seeded" } },
     },
   });
 
@@ -580,7 +644,8 @@ async function main() {
       animalId: hogInFreezer.id,
       cutName: "Ground pork",
       weightLbs: 12.4,
-      status: PackageStatus.AVAILABLE,
+      priceCents: 8680,
+      status: PackageStatus.RESERVED,
       inspectionPath: CheckoutMode.INSPECTED_RETAIL,
     },
   });
@@ -590,10 +655,92 @@ async function main() {
       animalId: hogInFreezer.id,
       cutName: "Pork chops",
       weightLbs: 8.2,
-      status: PackageStatus.AVAILABLE,
+      priceCents: 9020,
+      status: PackageStatus.RESERVED,
       inspectionPath: CheckoutMode.INSPECTED_RETAIL,
     },
   });
+
+  await prisma.freezerPackage.createMany({
+    data: [
+      {
+        farmId: hughes.id,
+        animalId: hogInFreezer.id,
+        cutName: "Ground pork",
+        weightLbs: 5.0,
+        priceCents: 3500,
+        status: PackageStatus.AVAILABLE,
+        inspectionPath: CheckoutMode.INSPECTED_RETAIL,
+      },
+      {
+        farmId: hughes.id,
+        animalId: hogInFreezer.id,
+        cutName: "Pork shoulder roast",
+        weightLbs: 4.6,
+        priceCents: 4140,
+        status: PackageStatus.AVAILABLE,
+        inspectionPath: CheckoutMode.INSPECTED_RETAIL,
+      },
+      {
+        farmId: hughes.id,
+        animalId: hogInFreezer.id,
+        cutName: "Breakfast sausage links",
+        weightLbs: 3.2,
+        priceCents: 2880,
+        status: PackageStatus.AVAILABLE,
+        inspectionPath: CheckoutMode.INSPECTED_RETAIL,
+      },
+      {
+        farmId: hughes.id,
+        animalId: hogInFreezer.id,
+        cutName: "Spare ribs",
+        weightLbs: 2.8,
+        priceCents: 3360,
+        status: PackageStatus.AVAILABLE,
+        inspectionPath: CheckoutMode.INSPECTED_RETAIL,
+      },
+      {
+        farmId: sugar.id,
+        animalId: sugarFreezer.id,
+        cutName: "Lamb loin chops",
+        weightLbs: 2.4,
+        priceCents: 4320,
+        status: PackageStatus.AVAILABLE,
+        inspectionPath: CheckoutMode.INSPECTED_RETAIL,
+      },
+      {
+        farmId: sugar.id,
+        animalId: sugarFreezer.id,
+        cutName: "Ground lamb",
+        weightLbs: 4.0,
+        priceCents: 4800,
+        status: PackageStatus.AVAILABLE,
+        inspectionPath: CheckoutMode.INSPECTED_RETAIL,
+      },
+      {
+        farmId: white.id,
+        animalId: broiler.id,
+        cutName: "Whole broiler",
+        weightLbs: 4.2,
+        priceCents: 2520,
+        status: PackageStatus.AVAILABLE,
+        inspectionPath: CheckoutMode.INSPECTED_RETAIL,
+      },
+      {
+        farmId: white.id,
+        animalId: broiler.id,
+        cutName: "Chicken thighs (pack)",
+        weightLbs: 2.0,
+        priceCents: 1400,
+        status: PackageStatus.AVAILABLE,
+        inspectionPath: CheckoutMode.INSPECTED_RETAIL,
+      },
+    ],
+  });
+
+  const tomorrow = new Date();
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  tomorrow.setHours(12, 0, 0, 0);
 
   await prisma.buyerOrder.create({
     data: {
@@ -601,6 +748,10 @@ async function main() {
       butcherId: butcher.id,
       buyerName: "Jordan Lee",
       buyerEmail: "jordan@example.com",
+      buyerPhone: "317-555-0199",
+      smsOptIn: true,
+      pickupDate: tomorrow,
+      pickupWindowNotes: "Saturday 10am–2pm at the farm cooler",
       checkoutMode: CheckoutMode.INSPECTED_RETAIL,
       pickupType: PickupType.FARM,
       status: OrderStatus.RESERVED,
@@ -621,6 +772,7 @@ async function main() {
       butcherId: butcher.id,
       buyerName: "Share roster: Miller family",
       buyerPhone: "317-555-0100",
+      smsOptIn: false,
       checkoutMode: CheckoutMode.CUSTOM_EXEMPT_SHARE,
       pickupType: PickupType.BUTCHER,
       status: OrderStatus.DRAFT,
@@ -685,9 +837,12 @@ async function main() {
 
   void hogBarrow;
 
-  console.log("Seeded herd v1.1 + cost demo data. Login: nathan@herd2home.local / pilot1234");
+  console.log(
+    "Seeded herd v1.1 + cost + public shop. Login email: nathan@herd2home.local (password from PILOT_PASSWORD).",
+  );
   console.log("Demo animals: C-101 share roster, C-102 booked retail, C-110 in withdrawal, C-90 pregnant, C-201 calf");
   console.log("Costs: North Pasture hay + finishing feed allocated equal per head");
+  console.log("Public shop: /shop · Farm example: /shop/hughes-family-farm");
 }
 
 main()

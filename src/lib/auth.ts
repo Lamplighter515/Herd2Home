@@ -8,8 +8,10 @@ const SESSION_COOKIE = "h2h_session";
 const SESSION_DAYS = 14;
 
 function cookieSecure() {
-  // Opt-in for HTTPS deployments; keep unset for local `pnpm start` over HTTP.
-  return process.env.COOKIE_SECURE === "true";
+  // Opt-in for HTTPS; Cursor-hosted apps always serve HTTPS.
+  return (
+    process.env.COOKIE_SECURE === "true" || Boolean(process.env.CURSOR_APP_ID)
+  );
 }
 
 function hashToken(token: string): string {

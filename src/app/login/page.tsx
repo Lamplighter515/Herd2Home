@@ -23,14 +23,7 @@ export default async function LoginPage({
         <form action={loginAction} className="mt-8 flex flex-col gap-4">
           <div className="field">
             <label htmlFor="email">Email</label>
-            <input
-              id="email"
-              name="email"
-              type="email"
-              required
-              defaultValue="nathan@herd2home.local"
-              autoComplete="username"
-            />
+            <input id="email" name="email" type="email" required autoComplete="username" />
           </div>
           <div className="field">
             <label htmlFor="password">Password</label>
@@ -39,7 +32,6 @@ export default async function LoginPage({
               name="password"
               type="password"
               required
-              defaultValue="pilot1234"
               autoComplete="current-password"
             />
           </div>
@@ -51,8 +43,10 @@ export default async function LoginPage({
           </button>
         </form>
 
-        <p className="muted mt-5 text-center text-sm">
-          Seed login: nathan@herd2home.local / pilot1234
+        <p className="mt-5 text-center text-sm">
+          <a href="/shop" className="font-semibold text-[var(--brand)]">
+            ← Public buyer shop
+          </a>
         </p>
       </div>
     </div>

@@ -4,7 +4,8 @@ generator client {
 
 datasource db {
   provider = "sqlite"
-  url      = env("DATABASE_URL")
+  // File DB under prisma/ — local + Cursor publish (no platform DATABASE_URL secret).
+  url      = "file:./dev.db"
 }
 
 enum Species {
@@ -157,6 +158,23 @@ enum CostAllocationMethod {
   MANUAL
 }
 
+enum SmsTemplateKind {
+  READY_FOR_PICKUP
+  DAY_BEFORE
+}
+
+enum SmsEventKind {
+  READY_FOR_PICKUP
+  DAY_BEFORE
+}
+
+enum SmsDeliveryStatus {
+  QUEUED_DEV
+  SENT
+  FAILED
+  SKIPPED
+}
+
 model User {
   id           String           @id @default(cuid())
   email        String           @unique
@@ -177,12 +195,16 @@ model Session {
 }
 
 model Farm {
-  id               String            @id @default(cuid())
+  id               String             @id @default(cuid())
   name             String
+  slug             String             @unique
   city             String
   county           String
-  state            String            @default("IN")
-  createdAt        DateTime          @default(now())
+  state            String             @default("IN")
+  pickupAddress    String?
+  tagline          String?
+  about            String?
+  createdAt        DateTime           @default(now())
   memberships      FarmMembership[]
   lots             Lot[]
   animals          Animal[]
@@ -192,6 +214,7 @@ model Farm {
   orders           BuyerOrder[]
   medicineProducts MedicineProduct[]
   costEntries      CostEntry[]
+  smsTemplates     FarmSmsTemplate[]
 }
 
 model FarmMembership {
@@ -257,6 +280,9 @@ model Animal {
   publicBlurb      String?
   sharePortion     SharePortion?
   shareSlots       Int?
+  /// Public shop: custom-exempt live share listing (alongside salePath).
+  listedForShare   Boolean              @default(false)
+  sharePriceCents  Int?
   mortalityReason    String?
   mortalityAt        DateTime?
   /// Optional acquisition / purchase price in cents. Homegrown leave null.
@@ -493,6 +519,7 @@ model FreezerPackage {
   animalId       String?
   cutName        String
   weightLbs      Float
+  priceCents     Int             @default(0)
   status         PackageStatus   @default(AVAILABLE)
   inspectionPath CheckoutMode
   farm           Farm            @relation(fields: [farmId], references: [id], onDelete: Cascade)
@@ -502,22 +529,62 @@ model FreezerPackage {
 }
 
 model BuyerOrder {
-  id                    String       @id @default(cuid())
+  id                    String          @id @default(cuid())
+  /// Unguessable token required to view the public confirmation page.
+  accessToken           String          @unique @default(cuid())
   farmId                String
   butcherId             String?
   buyerName             String
   buyerEmail            String?
   buyerPhone            String?
+  smsOptIn              Boolean         @default(false)
+  pickupDate            DateTime?
+  pickupWindowNotes     String?
   checkoutMode          CheckoutMode
   pickupType            PickupType
-  status                OrderStatus  @default(DRAFT)
+  status                OrderStatus     @default(DRAFT)
   stripePaymentIntentId String?
   notes                 String?
-  farm                  Farm         @relation(fields: [farmId], references: [id], onDelete: Cascade)
-  butcher               Butcher?     @relation(fields: [butcherId], references: [id], onDelete: SetNull)
+  farm                  Farm            @relation(fields: [farmId], references: [id], onDelete: Cascade)
+  butcher               Butcher?        @relation(fields: [butcherId], references: [id], onDelete: SetNull)
   items                 OrderItem[]
   shareOwners           ShareOwner[]
-  createdAt             DateTime     @default(now())
+  smsEvents             OrderSmsEvent[]
+  createdAt             DateTime        @default(now())
+}
+
+model FarmSmsTemplate {
+  id        String          @id @default(cuid())
+  farmId    String
+  kind      SmsTemplateKind
+  body      String
+  farm      Farm            @relation(fields: [farmId], references: [id], onDelete: Cascade)
+  updatedAt DateTime        @updatedAt
+  createdAt DateTime        @default(now())
+
+  @@unique([farmId, kind])
+}
+
+model SmsOptOut {
+  id        String   @id @default(cuid())
+  phoneE164 String   @unique
+  reason    String?
+  createdAt DateTime @default(now())
+}
+
+model OrderSmsEvent {
+  id           String            @id @default(cuid())
+  orderId      String
+  kind         SmsEventKind
+  status       SmsDeliveryStatus
+  toPhone      String
+  body         String
+  twilioSid    String?
+  errorMessage String?
+  order        BuyerOrder        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  createdAt    DateTime          @default(now())
+
+  @@index([orderId, kind])
 }
 
 model OrderItem {
