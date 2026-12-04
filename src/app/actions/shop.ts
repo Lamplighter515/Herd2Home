@@ -151,7 +151,15 @@ export async function placeOrderAction(formData: FormData) {
   const buyerName = String(formData.get("buyerName") ?? "").trim();
   const buyerEmail = String(formData.get("buyerEmail") ?? "").trim() || null;
   const buyerPhone = String(formData.get("buyerPhone") ?? "").trim() || null;
+  const smsOptIn = String(formData.get("smsOptIn") ?? "") === "on";
   const notes = String(formData.get("notes") ?? "").trim() || null;
+  const pickupWindowNotes =
+    String(formData.get("pickupWindowNotes") ?? "").trim() || notes;
+  const pickupDateRaw = String(formData.get("pickupDate") ?? "").trim();
+  const pickupDate =
+    pickupDateRaw && !Number.isNaN(new Date(`${pickupDateRaw}T12:00:00`).getTime())
+      ? new Date(`${pickupDateRaw}T12:00:00`)
+      : null;
   const pickupRaw = String(formData.get("pickupType") ?? "FARM");
   const pickupType = pickupRaw === "BUTCHER" ? PickupType.BUTCHER : PickupType.FARM;
   const butcherIdRaw = String(formData.get("butcherId") ?? "");
@@ -162,6 +170,9 @@ export async function placeOrderAction(formData: FormData) {
   }
   if (!buyerEmail && !buyerPhone) {
     redirect("/shop/checkout?error=contact");
+  }
+  if (smsOptIn && !buyerPhone) {
+    redirect("/shop/checkout?error=sms-phone");
   }
   if (pickupType === PickupType.BUTCHER) {
     const butcher = await prisma.butcher.findFirst({
@@ -185,6 +196,9 @@ export async function placeOrderAction(formData: FormData) {
           buyerName,
           buyerEmail,
           buyerPhone,
+          smsOptIn,
+          pickupDate,
+          pickupWindowNotes,
           checkoutMode: CheckoutMode.INSPECTED_RETAIL,
           pickupType,
           status: OrderStatus.RESERVED,
@@ -247,6 +261,9 @@ export async function placeOrderAction(formData: FormData) {
             buyerName,
             buyerEmail,
             buyerPhone,
+            smsOptIn,
+            pickupDate,
+            pickupWindowNotes,
             checkoutMode: CheckoutMode.CUSTOM_EXEMPT_SHARE,
             pickupType,
             status: OrderStatus.RESERVED,

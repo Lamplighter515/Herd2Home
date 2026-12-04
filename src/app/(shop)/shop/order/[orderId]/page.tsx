@@ -21,6 +21,7 @@ export default async function OrderConfirmationPage({
       butcher: true,
       items: true,
       shareOwners: true,
+      smsEvents: { orderBy: { createdAt: "asc" } },
     },
     orderBy: { createdAt: "asc" },
   });
@@ -66,6 +67,29 @@ export default async function OrderConfirmationPage({
                 {order.shareOwners.map((owner) => (
                   <li key={owner.id}>
                     {owner.name} — {owner.sharePct}%
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
+          {order.smsOptIn ? (
+            <p className="shop-muted">
+              You opted in to pickup texts
+              {order.buyerPhone ? ` at ${order.buyerPhone}` : ""}.
+            </p>
+          ) : (
+            <p className="shop-muted">No SMS opt-in on this reservation.</p>
+          )}
+
+          {order.smsEvents.length > 0 ? (
+            <div>
+              <h3>Pickup messages</h3>
+              <ul className="shop-confirm-list">
+                {order.smsEvents.map((ev) => (
+                  <li key={ev.id}>
+                    {ev.kind.replaceAll("_", " ").toLowerCase()} —{" "}
+                    {ev.status === "QUEUED_DEV" ? "queued (dev)" : ev.status.toLowerCase()}
                   </li>
                 ))}
               </ul>

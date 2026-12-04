@@ -11,6 +11,7 @@ const LINKS = [
   { href: "/freezer", label: "Freezer" },
   { href: "/butchers", label: "Butchers" },
   { href: "/checkout", label: "Checkout" },
+  { href: "/sms-templates", label: "SMS" },
 ] as const;
 
 export function AppNav({

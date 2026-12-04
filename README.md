@@ -46,7 +46,33 @@ Open [http://localhost:3000](http://localhost:3000) — guests go to the public 
 - **Inspected retail** — freezer packages sold by cut/weight; add to cart normally.
 - **Custom-exempt live shares** — reserve a quarter / half / whole of a living animal and name owners on the roster. Not sold by the pound.
 
-Pickup is **on-farm** or **butcher/locker** when the farm has a locker on file. Checkout creates a reserved order and stub Stripe id; packages move to `RESERVED`.
+Pickup is **on-farm** or **butcher/locker** when the farm has a locker on file. Checkout creates a reserved order and stub Stripe id; packages move to `RESERVED`. Buyers can opt in to **pickup SMS** (phone required when checked).
+
+### SMS pickup reminders
+
+| Piece | Behavior |
+| --- | --- |
+| Checkout | Phone + SMS opt-in + optional pickup date / window |
+| Farmer ops `/checkout` | Mark ready for pickup → send SMS; day-before reminder when date set; status timeline |
+| `/sms-templates` | Edit farm-scoped message templates + farm pickup address |
+| Twilio | Real send when `TWILIO_*` set; otherwise **queued (dev)** log + timeline |
+| STOP | `POST /api/sms/inbound` Twilio webhook → global phone opt-out |
+| Cron (optional) | `POST /api/sms/day-before` with `SMS_CRON_SECRET` |
+
+#### Environment variables
+
+```bash
+# Required for live SMS (all three). Omit for local stub.
+TWILIO_ACCOUNT_SID=
+TWILIO_AUTH_TOKEN=
+TWILIO_FROM_NUMBER=          # E.164, e.g. +15551234567
+
+# Optional
+TWILIO_STATUS_CALLBACK_URL=  # Twilio delivery status callback
+SMS_CRON_SECRET=             # Protects /api/sms/day-before
+```
+
+Point the Twilio number’s inbound webhook at `https://<host>/api/sms/inbound` for STOP handling. Signature validation is documented as a production follow-up on that route.
 
 ### Seed farmer login
 
@@ -80,6 +106,7 @@ Ops UI: [/login](http://localhost:3000/login) → dashboard, herd, processor, fr
 | Freezer inventory | Thin read UI + seed |
 | Butcher profiles/pricing | Thin read UI + seed |
 | Stripe capture | Stub field only |
+| Pickup SMS (Twilio or queued-dev) | Implemented |
 
 ## Product notes
 

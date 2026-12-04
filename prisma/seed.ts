@@ -17,12 +17,21 @@ import {
   PregnancyStatus,
   CostCategory,
   CostAllocationMethod,
+  SmsTemplateKind,
 } from "@prisma/client";
 import { hashSync } from "bcryptjs";
+
+const DEFAULT_READY_TEMPLATE =
+  "Hi {{buyerName}} — your order from {{farmName}} is ready for pickup at {{pickupAddress}}. {{pickupWindow}} Reply STOP to opt out. Ref {{orderRef}}";
+const DEFAULT_DAY_BEFORE_TEMPLATE =
+  "Reminder from {{farmName}}: pickup tomorrow at {{pickupAddress}}. {{pickupWindow}} Reply STOP to opt out. Ref {{orderRef}}";
 
 const prisma = new PrismaClient();
 
 async function main() {
+  await prisma.orderSmsEvent.deleteMany();
+  await prisma.smsOptOut.deleteMany();
+  await prisma.farmSmsTemplate.deleteMany();
   await prisma.costAllocation.deleteMany();
   await prisma.costEntry.deleteMany();
   await prisma.animalShareSlot.deleteMany();
@@ -65,6 +74,7 @@ async function main() {
         city: "Lebanon",
         county: "Boone",
         state: "IN",
+        pickupAddress: "4821 N State Road 39",
         tagline: "Grass-finished cattle & pasture hogs from Boone County",
         about:
           "Three generations on the same ground outside Lebanon. We finish animals on pasture and sell inspected cuts for farm or locker pickup — plus custom-exempt live shares when a steer is ready.",
@@ -77,6 +87,7 @@ async function main() {
         city: "Crawfordsville",
         county: "Montgomery",
         state: "IN",
+        pickupAddress: "900 E Market St",
         tagline: "Sheep & goats raised along Sugar Creek",
         about:
           "Small mixed flock in Montgomery County. Inspected lamb packages when freezer stock lands; live share bookings for custom processing.",
@@ -89,6 +100,7 @@ async function main() {
         city: "Martinsville",
         county: "Morgan",
         state: "IN",
+        pickupAddress: "210 River Road",
         tagline: "Pasture poultry near the White River",
         about:
           "Seasonal broiler batches for local families. Whole birds and parts sold as inspected retail for on-farm pickup.",
@@ -99,6 +111,20 @@ async function main() {
   for (const farm of farms) {
     await prisma.farmMembership.create({
       data: { userId: nathan.id, farmId: farm.id, role: "owner" },
+    });
+    await prisma.farmSmsTemplate.createMany({
+      data: [
+        {
+          farmId: farm.id,
+          kind: SmsTemplateKind.READY_FOR_PICKUP,
+          body: DEFAULT_READY_TEMPLATE,
+        },
+        {
+          farmId: farm.id,
+          kind: SmsTemplateKind.DAY_BEFORE,
+          body: DEFAULT_DAY_BEFORE_TEMPLATE,
+        },
+      ],
     });
   }
 
@@ -695,12 +721,20 @@ async function main() {
     ],
   });
 
+  const tomorrow = new Date();
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  tomorrow.setHours(12, 0, 0, 0);
+
   await prisma.buyerOrder.create({
     data: {
       farmId: hughes.id,
       butcherId: butcher.id,
       buyerName: "Jordan Lee",
       buyerEmail: "jordan@example.com",
+      buyerPhone: "317-555-0199",
+      smsOptIn: true,
+      pickupDate: tomorrow,
+      pickupWindowNotes: "Saturday 10am–2pm at the farm cooler",
       checkoutMode: CheckoutMode.INSPECTED_RETAIL,
       pickupType: PickupType.FARM,
       status: OrderStatus.RESERVED,
@@ -721,6 +755,7 @@ async function main() {
       butcherId: butcher.id,
       buyerName: "Share roster: Miller family",
       buyerPhone: "317-555-0100",
+      smsOptIn: false,
       checkoutMode: CheckoutMode.CUSTOM_EXEMPT_SHARE,
       pickupType: PickupType.BUTCHER,
       status: OrderStatus.DRAFT,

@@ -66,6 +66,11 @@ export default async function CheckoutPage({
           List at least one share owner name for each live share.
         </p>
       ) : null}
+      {error === "sms-phone" ? (
+        <p className="shop-error" role="alert">
+          Enter a phone number to opt in to pickup text messages.
+        </p>
+      ) : null}
 
       <div className="shop-checkout-summary">
         {resolved.retail.map(({ pkg }) => (
@@ -100,6 +105,32 @@ export default async function CheckoutPage({
         <div className="shop-field">
           <label htmlFor="buyerPhone">Phone</label>
           <input id="buyerPhone" name="buyerPhone" type="tel" autoComplete="tel" />
+        </div>
+
+        <label className="shop-share-option shop-sms-optin">
+          <input type="checkbox" name="smsOptIn" />
+          <span>
+            <strong>Text me when my order is ready for pickup</strong>
+            <em>
+              Transactional pickup messages only (not marketing). Msg &amp; data rates may apply.
+              Reply STOP to opt out anytime.
+            </em>
+          </span>
+        </label>
+
+        <div className="shop-field">
+          <label htmlFor="pickupDate">Preferred pickup date (optional)</label>
+          <input id="pickupDate" name="pickupDate" type="date" />
+          <p className="shop-hint">Used for an optional day-before reminder if you opt in to texts.</p>
+        </div>
+
+        <div className="shop-field">
+          <label htmlFor="pickupWindowNotes">Pickup window / notes (optional)</label>
+          <input
+            id="pickupWindowNotes"
+            name="pickupWindowNotes"
+            placeholder="e.g. Saturday 10am–2pm at the farm cooler"
+          />
         </div>
 
         <fieldset className="shop-pickup-fieldset">
