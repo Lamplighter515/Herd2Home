@@ -59,7 +59,8 @@ export async function writeCart(cart: CartState) {
   jar.set(CART_COOKIE, JSON.stringify(cart), {
     httpOnly: true,
     sameSite: "lax",
-    secure: process.env.COOKIE_SECURE === "true",
+    secure:
+      process.env.COOKIE_SECURE === "true" || Boolean(process.env.CURSOR_APP_ID),
     path: "/",
     maxAge: 60 * 60 * 24 * 14,
   });
