@@ -9,7 +9,10 @@ export async function GET() {
     const users = await prisma.user.count();
     return NextResponse.json({
       ok: true,
-      databaseUrl: process.env.CURSOR_APP_ID ? "file:/tmp/herd2home.db" : "local",
+      databaseUrl:
+        process.env.CURSOR_APP_ID || process.env.NODE_ENV === "production"
+          ? "file:/tmp/herd2home.db"
+          : "local",
       users,
     });
   } catch (err) {
