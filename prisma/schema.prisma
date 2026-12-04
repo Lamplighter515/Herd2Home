@@ -4,8 +4,8 @@ generator client {
 
 datasource db {
   provider = "sqlite"
-  // File DB under prisma/ — local + Cursor publish (no platform DATABASE_URL secret).
-  url      = "file:./dev.db"
+  // Local: file:./dev.db (relative to prisma/). Hosted: file:/tmp/herd2home.db via start script.
+  url      = env("DATABASE_URL")
 }
 
 enum Species {

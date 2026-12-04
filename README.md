@@ -77,12 +77,7 @@ Point the Twilio number’s inbound webhook at `https://<host>/api/sms/inbound` 
 
 ### Seed farmer login
 
-Set `PILOT_PASSWORD` in `.env`, then run `pnpm db:seed`.
-
-| Field    | Value                     |
-| -------- | ------------------------- |
-| Email    | `nathan@herd2home.local`  |
-| Password | value of `PILOT_PASSWORD` |
+Set `PILOT_PASSWORD` in `.env`, then run `pnpm db:seed`. The seed creates one farm operator account; use that email/password locally (not advertised in the hosted login UI).
 
 Ops UI: [/login](http://localhost:3000/login) → dashboard, herd, processor, freezer, butchers, checkout (farm-side order list). Seed creates **3 Indiana pilot farms**. Use the farm switcher in the header. Each farm page links to its public shop (`/shop/[slug]`).
 

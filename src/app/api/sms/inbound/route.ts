@@ -57,7 +57,7 @@ export async function POST(request: Request) {
 
   if (isStopKeyword(body)) {
     await recordOptOut(phone, "STOP");
-    console.info("[sms:opt-out]", { phone });
+    console.info("[sms:opt-out]", { recorded: true });
   }
 
   return new NextResponse(emptyTwiml, {
