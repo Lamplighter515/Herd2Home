@@ -1,22 +1,33 @@
 /**
- * Runtime helper: ensure SQLite schema exists and seed once when empty.
- * Hosted Cursor apps always use /tmp (writable); local uses prisma/dev.db.
- * Does not require `pnpm` on PATH — uses local node_modules binaries.
+ * Runtime helper: ensure SQLite is ready for the pilot.
  *
- * Exit codes:
- * - 0: schema ready (seed applied, skipped, or best-effort failed)
- * - 1: could not create/sync schema (app cannot serve)
+ * Hosted / production:
+ *   - Always use file:/tmp/herd2home.db
+ *   - Copy committed data/pilot-seed.sqlite when missing (no prisma/tsx CLI)
+ *   - Re-hash nathan@herd2home.local from PILOT_PASSWORD when set
+ *
+ * Local:
+ *   - prisma db push + seed when empty (existing developer flow)
+ *
+ * Exit 0 when the DB file is usable; exit 1 only when we cannot provide a DB.
  */
 import { spawnSync } from "node:child_process";
+import { copyFileSync, existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const require = createRequire(import.meta.url);
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const packedSeed = path.join(projectRoot, "data", "pilot-seed.sqlite");
+const hostedDbPath = "/tmp/herd2home.db";
+
+function isHostedOrProduction() {
+  return Boolean(process.env.CURSOR_APP_ID) || process.env.NODE_ENV === "production";
+}
 
 function resolveDatabaseUrl() {
-  if (process.env.CURSOR_APP_ID) return "file:/tmp/herd2home.db";
+  if (isHostedOrProduction()) return `file:${hostedDbPath}`;
   if (process.env.DATABASE_URL?.trim()) return process.env.DATABASE_URL.trim();
   return "file:./dev.db";
 }
@@ -46,7 +57,52 @@ function run(cmd, args, { fatal = true } = {}) {
   return true;
 }
 
+async function syncPilotPassword(prisma) {
+  const password = process.env.PILOT_PASSWORD?.trim();
+  if (!password) {
+    console.warn("[ensure-pilot-seed] PILOT_PASSWORD unset — farm login may not match your secret yet");
+    return;
+  }
+  const bcrypt = require("bcryptjs");
+  const hash = await bcrypt.hash(password, 10);
+  const updated = await prisma.user.updateMany({
+    where: { email: "nathan@herd2home.local" },
+    data: { passwordHash: hash },
+  });
+  console.log("[ensure-pilot-seed] synced pilot password for nathan@herd2home.local rows=", updated.count);
+}
+
 console.log("[ensure-pilot-seed] DATABASE_URL=", process.env.DATABASE_URL);
+
+if (isHostedOrProduction() && existsSync(packedSeed)) {
+  if (!existsSync(hostedDbPath)) {
+    copyFileSync(packedSeed, hostedDbPath);
+    console.log("[ensure-pilot-seed] copied packed seed to", hostedDbPath);
+  } else {
+    console.log("[ensure-pilot-seed] using existing", hostedDbPath);
+  }
+
+  const { PrismaClient } = require("@prisma/client");
+  const prisma = new PrismaClient();
+  try {
+    const users = await prisma.user.count();
+    console.log("[ensure-pilot-seed] hosted users=", users);
+    await syncPilotPassword(prisma);
+  } catch (err) {
+    console.error("[ensure-pilot-seed] hosted DB open/sync failed", err);
+    process.exit(1);
+  } finally {
+    await prisma.$disconnect();
+  }
+  process.exit(0);
+}
+
+if (isHostedOrProduction() && !existsSync(packedSeed)) {
+  console.error("[ensure-pilot-seed] production missing packed seed at", packedSeed);
+  process.exit(1);
+}
+
+// Local / non-hosted path
 run(bin("prisma"), ["db", "push", "--skip-generate"], { fatal: true });
 
 const { PrismaClient } = require("@prisma/client");
@@ -59,7 +115,7 @@ try {
     const seeded = run(bin("tsx"), ["prisma/seed.ts"], { fatal: false });
     if (!seeded) {
       console.error(
-        "[ensure-pilot-seed] seed failed — starting with empty schema. Check PILOT_PASSWORD (non-empty) and retry.",
+        "[ensure-pilot-seed] seed failed — starting with empty schema. Check PILOT_PASSWORD and retry.",
       );
     }
   } else {

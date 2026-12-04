@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-if (process.env.CURSOR_APP_ID) {
+if (process.env.CURSOR_APP_ID || process.env.NODE_ENV === "production") {
   process.env.DATABASE_URL = "file:/tmp/herd2home.db";
 } else if (!process.env.DATABASE_URL?.trim()) {
   process.env.DATABASE_URL = "file:./dev.db";
@@ -16,12 +16,13 @@ const ensure = spawnSync(process.execPath, [path.join(projectRoot, "scripts/ensu
   cwd: projectRoot,
 });
 if (ensure.status !== 0) {
-  console.error("[start] ensure-pilot-seed failed; refusing to start without a schema");
+  console.error("[start] ensure-pilot-seed failed; refusing to start without a database");
   process.exit(ensure.status ?? 1);
 }
 
 const nextBin = path.join(projectRoot, "node_modules", ".bin", "next");
-const start = spawnSync(nextBin, ["start"], {
+const port = process.env.PORT?.trim() || "3000";
+const start = spawnSync(nextBin, ["start", "--hostname", "0.0.0.0", "--port", port], {
   stdio: "inherit",
   env: process.env,
   cwd: projectRoot,

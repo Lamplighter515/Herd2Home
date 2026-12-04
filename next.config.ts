@@ -1,7 +1,7 @@
 import type { NextConfig } from "next";
 
-// Hosted always uses /tmp (writable). Ignore any baked/local DATABASE_URL.
-if (process.env.CURSOR_APP_ID) {
+// Hosted / production always uses /tmp (writable). Ignore any baked/local DATABASE_URL.
+if (process.env.CURSOR_APP_ID || process.env.NODE_ENV === "production") {
   process.env.DATABASE_URL = "file:/tmp/herd2home.db";
 } else if (!process.env.DATABASE_URL?.trim()) {
   process.env.DATABASE_URL = "file:./dev.db";

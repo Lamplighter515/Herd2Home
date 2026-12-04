@@ -6,7 +6,7 @@ import path from "node:path";
  * NEXT_RUNTIME === "nodejs" so Edge analysis never sees these APIs.
  */
 export function ensureHostedPilotSeed() {
-  if (process.env.CURSOR_APP_ID) {
+  if (process.env.CURSOR_APP_ID || process.env.NODE_ENV === "production") {
     process.env.DATABASE_URL = "file:/tmp/herd2home.db";
   } else if (!process.env.DATABASE_URL?.trim()) {
     process.env.DATABASE_URL = "file:./dev.db";
