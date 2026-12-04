@@ -179,9 +179,12 @@ model Session {
 model Farm {
   id               String            @id @default(cuid())
   name             String
+  slug             String            @unique
   city             String
   county           String
   state            String            @default("IN")
+  tagline          String?
+  about            String?
   createdAt        DateTime          @default(now())
   memberships      FarmMembership[]
   lots             Lot[]
@@ -257,6 +260,9 @@ model Animal {
   publicBlurb      String?
   sharePortion     SharePortion?
   shareSlots       Int?
+  /// Public shop: custom-exempt live share listing (alongside salePath).
+  listedForShare   Boolean              @default(false)
+  sharePriceCents  Int?
   mortalityReason    String?
   mortalityAt        DateTime?
   /// Optional acquisition / purchase price in cents. Homegrown leave null.
@@ -493,6 +499,7 @@ model FreezerPackage {
   animalId       String?
   cutName        String
   weightLbs      Float
+  priceCents     Int             @default(0)
   status         PackageStatus   @default(AVAILABLE)
   inspectionPath CheckoutMode
   farm           Farm            @relation(fields: [farmId], references: [id], onDelete: Cascade)
