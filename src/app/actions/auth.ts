@@ -124,8 +124,9 @@ export async function signupAction(formData: FormData) {
   const slug = await uniqueFarmSlug(farmName);
   const passwordHash = hashPassword(password);
 
+  let user;
   try {
-    const user = await prisma.user.create({
+    user = await prisma.user.create({
       data: {
         email,
         name,
@@ -149,14 +150,19 @@ export async function signupAction(formData: FormData) {
       },
       include: { memberships: true },
     });
+  } catch (err) {
+    console.error("[signup] create failed", err instanceof Error ? err.message : err);
+    redirect("/signup?error=server");
+  }
 
+  try {
     await createSession(user.id);
     if (user.memberships[0]) {
       await setActiveFarmId(user.memberships[0].farmId);
     }
   } catch (err) {
-    console.error("[signup] failed", err instanceof Error ? err.message : err);
-    redirect("/signup?error=server");
+    console.error("[signup] session failed", err instanceof Error ? err.message : err);
+    redirect("/signup?error=session");
   }
 
   redirect("/dashboard");

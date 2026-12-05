@@ -18,6 +18,18 @@ const nextConfig: NextConfig = {
   },
   // Keep prisma/tsx available to the Node server (seed/push helpers).
   serverExternalPackages: ["@prisma/client", "prisma"],
+  // Hosted apps sit behind a reverse proxy; Origin (public app host) can differ
+  // from x-forwarded-host / Host. Without this, Server Actions (signup/login)
+  // abort as CSRF ("Invalid Server Actions request") and the form looks broken.
+  experimental: {
+    serverActions: {
+      allowedOrigins: [
+        "herd-2-home.apps.grok.bot",
+        "*.apps.grok.bot",
+        "apps.grok.bot",
+      ],
+    },
+  },
 };
 
 export default nextConfig;
