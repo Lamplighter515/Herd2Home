@@ -1,5 +1,4 @@
-import { spawn } from "node:child_process";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -21,9 +20,10 @@ if (ensure.status !== 0) {
   process.exit(ensure.status ?? 1);
 }
 
-const nextBin = path.join(projectRoot, "node_modules", ".bin", "next");
+// Invoke Next via node entrypoint — avoid pnpm shell shims that need `node` on PATH.
+const nextCli = path.join(projectRoot, "node_modules", "next", "dist", "bin", "next");
 const port = process.env.PORT?.trim() || "3000";
-const child = spawn(nextBin, ["start", "--hostname", "0.0.0.0", "--port", port], {
+const child = spawn(process.execPath, [nextCli, "start", "--hostname", "0.0.0.0", "--port", port], {
   stdio: "inherit",
   env: process.env,
   cwd: projectRoot,
