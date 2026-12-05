@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -22,9 +23,22 @@ if (ensure.status !== 0) {
 
 const nextBin = path.join(projectRoot, "node_modules", ".bin", "next");
 const port = process.env.PORT?.trim() || "3000";
-const start = spawnSync(nextBin, ["start", "--hostname", "0.0.0.0", "--port", port], {
+const child = spawn(nextBin, ["start", "--hostname", "0.0.0.0", "--port", port], {
   stdio: "inherit",
   env: process.env,
   cwd: projectRoot,
 });
-process.exit(start.status ?? 1);
+
+const forward = (signal) => {
+  if (!child.killed) child.kill(signal);
+};
+process.on("SIGTERM", () => forward("SIGTERM"));
+process.on("SIGINT", () => forward("SIGINT"));
+
+child.on("exit", (code, signal) => {
+  if (signal) {
+    process.kill(process.pid, signal);
+    return;
+  }
+  process.exit(code ?? 1);
+});

@@ -4,12 +4,14 @@
  * Hosted / production:
  *   - Always use file:/tmp/herd2home.db
  *   - Copy committed server-assets/pilot-seed.bin when missing (no prisma/tsx CLI)
- *   - REQUIRE PILOT_PASSWORD and re-hash nathan@herd2home.local (packed DB has no usable password)
+ *   - Prefer a strong PILOT_PASSWORD and re-hash nathan@herd2home.local
+ *   - Never block cold start after the DB file is in place — shop must load even if
+ *     the operator secret is weak/missing (login simply won't match until fixed)
  *
  * Local:
  *   - prisma db push + seed when empty (existing developer flow)
  *
- * Exit 0 when the DB file is usable; exit 1 when we cannot provide a DB or password.
+ * Exit 0 when the DB file is usable; exit 1 only when we cannot provide a DB.
  */
 import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync } from "node:fs";
@@ -59,21 +61,18 @@ function run(cmd, args, { fatal = true } = {}) {
   return true;
 }
 
-function validateStrongPilotPassword(password) {
+function passwordStrengthIssues(password) {
+  const issues = [];
   if (password.length < MIN_PILOT_PASSWORD_LEN) {
-    throw new Error(
-      `PILOT_PASSWORD must be at least ${MIN_PILOT_PASSWORD_LEN} characters on hosted/production boot.`,
-    );
+    issues.push(`shorter than ${MIN_PILOT_PASSWORD_LEN} characters`);
   }
-  // Require mixed character classes to reduce online guessing risk for the shared operator account.
-  if (!/[a-z]/.test(password) || !/[A-Z]/.test(password) || !/\d/.test(password)) {
-    throw new Error(
-      "PILOT_PASSWORD must include uppercase, lowercase, and number characters.",
-    );
-  }
+  if (!/[a-z]/.test(password)) issues.push("missing lowercase");
+  if (!/[A-Z]/.test(password)) issues.push("missing uppercase");
+  if (!/\d/.test(password)) issues.push("missing number");
+  return issues;
 }
 
-async function requireAndSyncPilotPassword(prisma, password) {
+async function syncPilotPassword(prisma, password) {
   const bcrypt = require("bcryptjs");
   const hash = await bcrypt.hash(password, 10);
   const updated = await prisma.user.updateMany({
@@ -91,14 +90,8 @@ console.log("[ensure-pilot-seed] DATABASE_URL=", process.env.DATABASE_URL);
 if (isHostedOrProduction() && existsSync(packedSeed)) {
   // Capture before PrismaClient loads a local .env (hosted has no .env; secrets come from the platform).
   const pilotPassword = process.env.PILOT_PASSWORD?.trim() || "";
-  if (!pilotPassword) {
-    console.error(
-      "[ensure-pilot-seed] PILOT_PASSWORD is required on hosted/production boot. Bind the app secret and republish.",
-    );
-    process.exit(1);
-  }
-  validateStrongPilotPassword(pilotPassword);
 
+  // Always materialize the DB first so shop pages can boot even if secrets are wrong.
   if (!existsSync(hostedDbPath)) {
     copyFileSync(packedSeed, hostedDbPath);
     console.log("[ensure-pilot-seed] copied packed seed to", hostedDbPath);
@@ -111,10 +104,26 @@ if (isHostedOrProduction() && existsSync(packedSeed)) {
   try {
     const users = await prisma.user.count();
     console.log("[ensure-pilot-seed] hosted users=", users);
-    await requireAndSyncPilotPassword(prisma, pilotPassword);
+
+    if (!pilotPassword) {
+      console.error(
+        "[ensure-pilot-seed] PILOT_PASSWORD unset — app will boot, but farm login will not work until the secret is bound.",
+      );
+    } else {
+      const issues = passwordStrengthIssues(pilotPassword);
+      if (issues.length) {
+        console.warn(
+          "[ensure-pilot-seed] PILOT_PASSWORD is weak (",
+          issues.join(", "),
+          ") — syncing anyway so the app can boot; strengthen the secret when you can.",
+        );
+      }
+      await syncPilotPassword(prisma, pilotPassword);
+    }
   } catch (err) {
     console.error("[ensure-pilot-seed] hosted DB open/sync failed", err);
-    process.exit(1);
+    // DB file exists — still allow start so /shop can serve.
+    if (!existsSync(hostedDbPath)) process.exit(1);
   } finally {
     await prisma.$disconnect();
   }
