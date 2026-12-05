@@ -1,14 +1,26 @@
 import { spawn, spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { envFlags, ensureTmpDir, recordBootStep, writeBootStatus } from "./boot-status.mjs";
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+
+ensureTmpDir();
+writeBootStatus({
+  phase: "start:entered",
+  ok: null,
+  env: envFlags(),
+  steps: [],
+});
+recordBootStep("start:entered", true, `node ${process.version}`);
 
 if (process.env.CURSOR_APP_ID || process.env.NODE_ENV === "production") {
   process.env.DATABASE_URL = "file:/tmp/herd2home.db";
 } else if (!process.env.DATABASE_URL?.trim()) {
   process.env.DATABASE_URL = "file:./dev.db";
 }
+recordBootStep("start:database-url", true, envFlags().databaseUrlKind);
 
 const ensure = spawnSync(process.execPath, [path.join(projectRoot, "scripts/ensure-pilot-seed.mjs")], {
   stdio: "inherit",
@@ -17,16 +29,43 @@ const ensure = spawnSync(process.execPath, [path.join(projectRoot, "scripts/ensu
 });
 if (ensure.status !== 0) {
   console.error("[start] ensure-pilot-seed failed; refusing to start without a database");
+  recordBootStep("start:ensure-pilot-seed", false, `exit=${ensure.status ?? "null"}`);
+  writeBootStatus({ phase: "start:failed-ensure", ok: false });
   process.exit(ensure.status ?? 1);
 }
+recordBootStep("start:ensure-pilot-seed", true);
 
 // Invoke Next via node entrypoint — avoid pnpm shell shims that need `node` on PATH.
 const nextCli = path.join(projectRoot, "node_modules", "next", "dist", "bin", "next");
 const port = process.env.PORT?.trim() || "3000";
+const nextBuildId = path.join(projectRoot, ".next", "BUILD_ID");
+recordBootStep("start:next-cli", existsSync(nextCli), existsSync(nextCli) ? "next cli present" : "next cli missing");
+recordBootStep(
+  "start:next-build",
+  existsSync(nextBuildId),
+  existsSync(nextBuildId) ? "BUILD_ID present" : "BUILD_ID missing",
+);
+
+writeBootStatus({
+  phase: "start:spawning-next",
+  ok: true,
+  listen: { host: "0.0.0.0", port },
+  env: envFlags(),
+});
+console.log(`[start] spawning next start --hostname 0.0.0.0 --port ${port}`);
+
 const child = spawn(process.execPath, [nextCli, "start", "--hostname", "0.0.0.0", "--port", port], {
   stdio: "inherit",
   env: process.env,
   cwd: projectRoot,
+});
+
+recordBootStep("start:next-spawned", true, `pid=${child.pid ?? "unknown"}`);
+writeBootStatus({
+  phase: "start:next-spawned",
+  ok: true,
+  listen: { host: "0.0.0.0", port },
+  nextPid: child.pid ?? null,
 });
 
 const forward = (signal) => {
@@ -36,6 +75,13 @@ process.on("SIGTERM", () => forward("SIGTERM"));
 process.on("SIGINT", () => forward("SIGINT"));
 
 child.on("exit", (code, signal) => {
+  recordBootStep("start:next-exit", false, `code=${code ?? "null"} signal=${signal ?? "null"}`);
+  writeBootStatus({
+    phase: "start:next-exited",
+    ok: false,
+    nextExitCode: code ?? null,
+    nextExitSignal: signal ?? null,
+  });
   if (signal) {
     process.kill(process.pid, signal);
     return;
