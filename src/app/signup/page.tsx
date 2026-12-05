@@ -1,6 +1,5 @@
 import { redirect } from "next/navigation";
 import { getSessionUser } from "@/lib/auth";
-import { signupAction } from "@/app/actions/auth";
 
 const ERRORS: Record<string, string> = {
   rate: "Too many signup attempts from this network. Try again later.",
@@ -30,7 +29,7 @@ export default async function SignupPage({
           Sign up to manage your herd, freezer inventory, and pickup orders on Herd 2 Home.
         </p>
 
-        <form action={signupAction} className="mt-8 flex flex-col gap-4">
+        <form action="/api/auth/signup" method="post" className="mt-8 flex flex-col gap-4">
           <div className="field">
             <label htmlFor="name">Your name</label>
             <input id="name" name="name" type="text" required autoComplete="name" />

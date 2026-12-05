@@ -1,19 +1,18 @@
 "use server";
 
-import { createHash, randomBytes } from "crypto";
-import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
-import { takeRateLimit } from "@/lib/rate-limit";
-import { slugify } from "@/lib/slug";
 import {
   createSession,
   destroySession,
-  hashPassword,
   requireUser,
   setActiveFarmId,
   verifyPassword,
 } from "@/lib/auth";
+import { registerFarmAccount } from "@/lib/register-farm";
+import { createHash } from "crypto";
+import { headers } from "next/headers";
+import { takeRateLimit } from "@/lib/rate-limit";
 
 async function clientKey(): Promise<string> {
   const h = await headers();
@@ -22,20 +21,7 @@ async function clientKey(): Promise<string> {
   return createHash("sha256").update(ip).digest("hex").slice(0, 32);
 }
 
-async function uniqueFarmSlug(farmName: string): Promise<string> {
-  const base = slugify(farmName);
-  for (let attempt = 0; attempt < 8; attempt++) {
-    const candidate =
-      attempt === 0 ? base : `${base}-${randomBytes(2).toString("hex")}`;
-    const existing = await prisma.farm.findUnique({
-      where: { slug: candidate },
-      select: { id: true },
-    });
-    if (!existing) return candidate;
-  }
-  return `${base}-${randomBytes(4).toString("hex")}`;
-}
-
+/** Kept for compatibility; preferred path is POST /api/auth/login. */
 export async function loginAction(formData: FormData) {
   const email = String(formData.get("email") ?? "")
     .trim()
@@ -70,98 +56,33 @@ export async function loginAction(formData: FormData) {
     redirect("/login?error=1");
   }
 
-  await createSession(user.id);
-  if (user.memberships[0]) {
-    await setActiveFarmId(user.memberships[0].farmId);
-  }
+  await createSession(user.id, user.memberships[0]?.farmId ?? null);
   redirect("/dashboard");
 }
 
+/** Kept for compatibility; preferred path is POST /api/auth/signup. */
 export async function signupAction(formData: FormData) {
-  const name = String(formData.get("name") ?? "").trim();
-  const email = String(formData.get("email") ?? "")
-    .trim()
-    .toLowerCase();
-  const password = String(formData.get("password") ?? "");
-  const farmName = String(formData.get("farmName") ?? "").trim();
-  const city = String(formData.get("city") ?? "").trim();
-  const county = String(formData.get("county") ?? "").trim();
-  const state = String(formData.get("state") ?? "IN")
-    .trim()
-    .toUpperCase()
-    .slice(0, 2);
-
-  const ipKey = await clientKey();
-  const ipLimit = takeRateLimit(`signup:ip:${ipKey}`, {
-    limit: 8,
-    windowMs: 60 * 60 * 1000,
+  const h = await headers();
+  const fwd = h.get("x-forwarded-for")?.split(",")[0]?.trim();
+  const result = await registerFarmAccount({
+    name: String(formData.get("name") ?? ""),
+    email: String(formData.get("email") ?? ""),
+    password: String(formData.get("password") ?? ""),
+    farmName: String(formData.get("farmName") ?? ""),
+    city: String(formData.get("city") ?? ""),
+    county: String(formData.get("county") ?? ""),
+    state: String(formData.get("state") ?? "IN"),
+    clientIp: fwd || h.get("x-real-ip") || "unknown",
   });
-  if (!ipLimit.ok) {
-    redirect("/signup?error=rate");
-  }
 
-  if (!name || !email || !password || !farmName || !city || !county) {
-    redirect("/signup?error=missing");
-  }
-  if (!email.includes("@") || email.length > 190) {
-    redirect("/signup?error=email");
-  }
-  if (password.length < 10) {
-    redirect("/signup?error=password");
-  }
-  if (name.length > 120 || farmName.length > 120 || city.length > 80 || county.length > 80) {
-    redirect("/signup?error=missing");
-  }
-
-  const existing = await prisma.user.findUnique({
-    where: { email },
-    select: { id: true },
-  });
-  if (existing) {
-    redirect("/signup?error=exists");
-  }
-
-  const slug = await uniqueFarmSlug(farmName);
-  const passwordHash = hashPassword(password);
-
-  let user;
-  try {
-    user = await prisma.user.create({
-      data: {
-        email,
-        name,
-        passwordHash,
-        memberships: {
-          create: {
-            role: "owner",
-            farm: {
-              create: {
-                name: farmName,
-                slug,
-                city,
-                county,
-                state: state || "IN",
-                tagline: "New farm on Herd 2 Home",
-                about: "Farm profile created at signup — edit details anytime from the operator portal.",
-              },
-            },
-          },
-        },
-      },
-      include: { memberships: true },
-    });
-  } catch (err) {
-    console.error("[signup] create failed", err instanceof Error ? err.message : err);
-    redirect("/signup?error=server");
+  if (!result.ok) {
+    redirect(`/signup?error=${result.error}`);
   }
 
   try {
-    await createSession(user.id);
-    if (user.memberships[0]) {
-      await setActiveFarmId(user.memberships[0].farmId);
-    }
+    await createSession(result.userId, result.farmId);
   } catch (err) {
-    console.error("[signup] session failed", err instanceof Error ? err.message : err);
+    console.error("[signupAction] session failed", err instanceof Error ? err.message : err);
     redirect("/signup?error=session");
   }
 

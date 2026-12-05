@@ -1,6 +1,5 @@
 import { redirect } from "next/navigation";
 import { getSessionUser } from "@/lib/auth";
-import { loginAction } from "@/app/actions/auth";
 
 export default async function LoginPage({
   searchParams,
@@ -20,7 +19,7 @@ export default async function LoginPage({
           pickup.
         </p>
 
-        <form action={loginAction} className="mt-8 flex flex-col gap-4">
+        <form action="/api/auth/login" method="post" className="mt-8 flex flex-col gap-4">
           <div className="field">
             <label htmlFor="email">Email</label>
             <input id="email" name="email" type="email" required autoComplete="username" />
