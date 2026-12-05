@@ -13,12 +13,19 @@ export function ensureHostedPilotSeed() {
   }
 
   const script = path.join(process.cwd(), "scripts/ensure-pilot-seed.mjs");
+  // Prefer the same Node binary that is running Next (PATH may not include `node`).
   const result = spawnSync(process.execPath, [script], {
     stdio: "inherit",
-    env: process.env,
+    env: {
+      ...process.env,
+      // node:sqlite is experimental on some 22.x builds; keep the flag harmless elsewhere.
+      NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --experimental-sqlite`.trim(),
+    },
     cwd: process.cwd(),
   });
   if (result.status !== 0) {
     console.error("[instrumentation] ensure-pilot-seed failed", result.status, result.error);
+  } else {
+    console.log("[instrumentation] ensure-pilot-seed ok");
   }
 }

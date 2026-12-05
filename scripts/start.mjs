@@ -22,9 +22,13 @@ if (process.env.CURSOR_APP_ID || process.env.NODE_ENV === "production") {
 }
 recordBootStep("start:database-url", true, envFlags().databaseUrlKind);
 
+const ensureEnv = {
+  ...process.env,
+  NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --experimental-sqlite`.trim(),
+};
 const ensure = spawnSync(process.execPath, [path.join(projectRoot, "scripts/ensure-pilot-seed.mjs")], {
   stdio: "inherit",
-  env: process.env,
+  env: ensureEnv,
   cwd: projectRoot,
 });
 if (ensure.status !== 0) {
