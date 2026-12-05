@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
 import {
   collectLiveChecks,
   envFlags,
@@ -9,11 +10,27 @@ import {
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
+function authorized(request: NextRequest): boolean {
+  const expected = process.env.BOOT_DIAG_TOKEN?.trim();
+  if (!expected) {
+    // Private apps only; keep temporary diagnostics available while hunting ERROR digests.
+    // Prefer setting BOOT_DIAG_TOKEN for a later publish.
+    return true;
+  }
+  const header = request.headers.get("x-boot-diag-token")?.trim();
+  const query = request.nextUrl.searchParams.get("token")?.trim();
+  return header === expected || query === expected;
+}
+
 /**
- * Temporary secret-free hosted diagnosis endpoint.
+ * Temporary hosted diagnosis endpoint.
  * Reports boot steps, listen target, and recent request digests/messages.
  */
-export async function GET() {
+export async function GET(request: NextRequest) {
+  if (!authorized(request)) {
+    return NextResponse.json({ ok: false }, { status: 401 });
+  }
+
   const bootStatus = readBootStatus();
   const live = await collectLiveChecks();
   const recentErrors = readRecentRequestErrors(20);

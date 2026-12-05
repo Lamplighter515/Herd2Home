@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "next dev",
     "build": "prisma generate && next build",
-    "start": "node scripts/start.mjs",
+    "start": "node ./scripts/start.mjs",
+    "start:next": "node ./node_modules/next/dist/bin/next start --hostname 0.0.0.0",
     "lint": "eslint",
     "db:push": "prisma db push",
     "db:seed": "tsx prisma/seed.ts",

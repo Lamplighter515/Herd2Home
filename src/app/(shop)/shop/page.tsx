@@ -38,33 +38,40 @@ export default async function ShopHomePage() {
           <p>Pick a farm, choose retail cuts or a live share, then set farm or butcher pickup.</p>
         </header>
 
-        <ul className="shop-farm-list">
-          {farms.map((farm) => {
-            const stock = farm.availableCuts + farm.openShares;
-            return (
-              <li key={farm.id}>
-                <Link href={`/shop/${farm.slug}`} className="shop-farm-row">
-                  <div>
-                    <h3>{farm.name}</h3>
-                    <p className="shop-muted">
-                      {farm.city}, {farm.county} County · {farm.tagline}
-                    </p>
-                  </div>
-                  <div className="shop-farm-meta">
-                    {farm.availableCuts > 0 ? (
-                      <span>{farm.availableCuts} retail cuts</span>
-                    ) : null}
-                    {farm.openShares > 0 ? <span>{farm.openShares} live shares</span> : null}
-                    {stock === 0 ? <span>Check back soon</span> : null}
-                    <span className="shop-farm-go" aria-hidden>
-                      →
-                    </span>
-                  </div>
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
+        {farms.length === 0 ? (
+          <p className="shop-muted">
+            No farm listings are loaded yet. If this is the hosted pilot, the database may still be
+            seeding — refresh in a moment or open <a href="/boot-diag">/boot-diag</a>.
+          </p>
+        ) : (
+          <ul className="shop-farm-list">
+            {farms.map((farm) => {
+              const stock = farm.availableCuts + farm.openShares;
+              return (
+                <li key={farm.id}>
+                  <Link href={`/shop/${farm.slug}`} className="shop-farm-row">
+                    <div>
+                      <h3>{farm.name}</h3>
+                      <p className="shop-muted">
+                        {farm.city}, {farm.county} County · {farm.tagline}
+                      </p>
+                    </div>
+                    <div className="shop-farm-meta">
+                      {farm.availableCuts > 0 ? (
+                        <span>{farm.availableCuts} retail cuts</span>
+                      ) : null}
+                      {farm.openShares > 0 ? <span>{farm.openShares} live shares</span> : null}
+                      {stock === 0 ? <span>Check back soon</span> : null}
+                      <span className="shop-farm-go" aria-hidden>
+                        →
+                      </span>
+                    </div>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        )}
       </section>
 
       <section className="shop-shell shop-section shop-modes">

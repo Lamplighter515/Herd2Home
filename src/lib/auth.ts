@@ -48,32 +48,38 @@ export async function destroySession() {
 }
 
 export async function getSessionUser() {
-  const jar = await cookies();
-  const token = jar.get(SESSION_COOKIE)?.value;
-  if (!token) return null;
+  try {
+    const jar = await cookies();
+    const token = jar.get(SESSION_COOKIE)?.value;
+    if (!token) return null;
 
-  const session = await prisma.session.findUnique({
-    where: { token: hashToken(token) },
-    include: {
-      user: {
-        include: {
-          memberships: {
-            include: { farm: true },
-            orderBy: { farm: { name: "asc" } },
+    const session = await prisma.session.findUnique({
+      where: { token: hashToken(token) },
+      include: {
+        user: {
+          include: {
+            memberships: {
+              include: { farm: true },
+              orderBy: { farm: { name: "asc" } },
+            },
           },
         },
       },
-    },
-  });
+    });
 
-  if (!session || session.expiresAt < new Date()) {
-    if (session) {
-      await prisma.session.delete({ where: { id: session.id } }).catch(() => undefined);
+    if (!session || session.expiresAt < new Date()) {
+      if (session) {
+        await prisma.session.delete({ where: { id: session.id } }).catch(() => undefined);
+      }
+      return null;
     }
+
+    return session.user;
+  } catch (err) {
+    // Hosted cold-start / DB issues must not take down public pages with a digest page.
+    console.error("[auth] getSessionUser failed", err instanceof Error ? err.message : err);
     return null;
   }
-
-  return session.user;
 }
 
 export async function requireUser() {

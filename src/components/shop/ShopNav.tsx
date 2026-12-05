@@ -2,7 +2,7 @@ import Link from "next/link";
 import { readCart } from "@/lib/shop";
 
 export async function ShopNav({ farmName }: { farmName?: string }) {
-  const cart = await readCart();
+  const cart = await readCart().catch(() => ({ farmSlug: null, items: [] as never[] }));
   const count = cart.items.length;
 
   return (

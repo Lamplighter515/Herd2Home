@@ -86,63 +86,83 @@ export function packageLabel(pkg: Pick<FreezerPackage, "cutName" | "weightLbs">)
 }
 
 export async function getFarmBySlug(slug: string) {
-  return prisma.farm.findUnique({
-    where: { slug },
-    include: {
-      butchers: { orderBy: { name: "asc" } },
-    },
-  });
+  try {
+    return await prisma.farm.findUnique({
+      where: { slug },
+      include: {
+        butchers: { orderBy: { name: "asc" } },
+      },
+    });
+  } catch (err) {
+    console.error("[shop] getFarmBySlug failed", err instanceof Error ? err.message : err);
+    return null;
+  }
 }
 
 export async function listShopFarms() {
-  const farms = await prisma.farm.findMany({
-    orderBy: { name: "asc" },
-    include: {
-      _count: {
-        select: {
-          packages: { where: { status: "AVAILABLE", inspectionPath: "INSPECTED_RETAIL" } },
-          animals: {
-            where: {
-              listedForShare: true,
-              status: { in: ["PASTURE", "ON_FARM", "RESERVED_SHARE"] },
+  try {
+    const farms = await prisma.farm.findMany({
+      orderBy: { name: "asc" },
+      include: {
+        _count: {
+          select: {
+            packages: { where: { status: "AVAILABLE", inspectionPath: "INSPECTED_RETAIL" } },
+            animals: {
+              where: {
+                listedForShare: true,
+                status: { in: ["PASTURE", "ON_FARM", "RESERVED_SHARE"] },
+              },
             },
           },
         },
       },
-    },
-  });
-  return farms.map((farm) => ({
-    ...farm,
-    availableCuts: farm._count.packages,
-    openShares: farm._count.animals,
-  }));
+    });
+    return farms.map((farm) => ({
+      ...farm,
+      availableCuts: farm._count.packages,
+      openShares: farm._count.animals,
+    }));
+  } catch (err) {
+    console.error("[shop] listShopFarms failed", err instanceof Error ? err.message : err);
+    return [];
+  }
 }
 
 export async function getAvailableRetail(farmId: string) {
-  return prisma.freezerPackage.findMany({
-    where: {
-      farmId,
-      status: "AVAILABLE",
-      inspectionPath: "INSPECTED_RETAIL",
-    },
-    include: { animal: true },
-    orderBy: [{ cutName: "asc" }, { weightLbs: "asc" }],
-  });
+  try {
+    return await prisma.freezerPackage.findMany({
+      where: {
+        farmId,
+        status: "AVAILABLE",
+        inspectionPath: "INSPECTED_RETAIL",
+      },
+      include: { animal: true },
+      orderBy: [{ cutName: "asc" }, { weightLbs: "asc" }],
+    });
+  } catch (err) {
+    console.error("[shop] getAvailableRetail failed", err instanceof Error ? err.message : err);
+    return [];
+  }
 }
 
 export async function getOpenShares(farmId: string) {
-  return prisma.animal.findMany({
-    where: {
-      farmId,
-      listedForShare: true,
-      status: { in: ["PASTURE", "ON_FARM", "RESERVED_SHARE"] },
-    },
-    include: {
-      shareRoster: true,
-      lot: true,
-    },
-    orderBy: { tag: "asc" },
-  });
+  try {
+    return await prisma.animal.findMany({
+      where: {
+        farmId,
+        listedForShare: true,
+        status: { in: ["PASTURE", "ON_FARM", "RESERVED_SHARE"] },
+      },
+      include: {
+        shareRoster: true,
+        lot: true,
+      },
+      orderBy: { tag: "asc" },
+    });
+  } catch (err) {
+    console.error("[shop] getOpenShares failed", err instanceof Error ? err.message : err);
+    return [];
+  }
 }
 
 export function remainingSharePct(animal: { shareRoster: { sharePct: number }[] }): number {
