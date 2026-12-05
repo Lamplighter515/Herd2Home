@@ -7,9 +7,9 @@ import path from "node:path";
  */
 export function ensureHostedPilotSeed() {
   if (process.env.CURSOR_APP_ID || process.env.NODE_ENV === "production") {
-    process.env.DATABASE_URL = "file:/tmp/herd2home.db";
+    process.env.DATABASE_URL = "file:/tmp/herd2home.db?connection_limit=1";
   } else if (!process.env.DATABASE_URL?.trim()) {
-    process.env.DATABASE_URL = "file:./dev.db";
+    process.env.DATABASE_URL = "file:./dev.db?connection_limit=1";
   }
 
   const script = path.join(process.cwd(), "scripts/ensure-pilot-seed.mjs");

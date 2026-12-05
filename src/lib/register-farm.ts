@@ -1,8 +1,10 @@
 import { createHash, randomBytes } from "crypto";
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { hashPassword } from "@/lib/auth";
 import { takeRateLimit } from "@/lib/rate-limit";
 import { slugify } from "@/lib/slug";
+import { recordRequestError } from "@/lib/boot-diag";
 
 export type RegisterFarmInput = {
   name: string;
@@ -17,10 +19,33 @@ export type RegisterFarmInput = {
 
 export type RegisterFarmResult =
   | { ok: true; userId: string; farmId: string }
-  | { ok: false; error: string };
+  | { ok: false; error: string; code?: string };
 
 function clientKey(ip: string): string {
   return createHash("sha256").update(ip || "unknown").digest("hex").slice(0, 32);
+}
+
+function sleep(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function isRetryableLock(err: unknown): boolean {
+  const message = err instanceof Error ? err.message : String(err);
+  return (
+    message.includes("database is locked") ||
+    message.includes("SQLITE_BUSY") ||
+    message.includes("P1008") ||
+    message.includes("P2024")
+  );
+}
+
+function prismaCode(err: unknown): string | undefined {
+  if (err instanceof Prisma.PrismaClientKnownRequestError) return err.code;
+  if (err instanceof Prisma.PrismaClientInitializationError) return "P1001";
+  if (err instanceof Prisma.PrismaClientRustPanicError) return "panic";
+  const message = err instanceof Error ? err.message : String(err);
+  const match = message.match(/\bP\d{4}\b/);
+  return match?.[0];
 }
 
 async function uniqueFarmSlug(farmName: string): Promise<string> {
@@ -37,9 +62,52 @@ async function uniqueFarmSlug(farmName: string): Promise<string> {
   return `${base}-${randomBytes(4).toString("hex")}`;
 }
 
+async function createFarmOwner(params: {
+  name: string;
+  email: string;
+  passwordHash: string;
+  farmName: string;
+  slug: string;
+  city: string;
+  county: string;
+  state: string;
+}) {
+  // Nested create is one Prisma write graph — fewer lock windows than multi-step TX.
+  const user = await prisma.user.create({
+    data: {
+      email: params.email,
+      name: params.name,
+      passwordHash: params.passwordHash,
+      memberships: {
+        create: {
+          role: "owner",
+          farm: {
+            create: {
+              name: params.farmName,
+              slug: params.slug,
+              city: params.city,
+              county: params.county,
+              state: params.state,
+              tagline: "New farm on Herd 2 Home",
+              about:
+                "Farm profile created at signup. Edit details anytime from the operator portal.",
+            },
+          },
+        },
+      },
+    },
+    include: { memberships: true },
+  });
+
+  const farmId = user.memberships[0]?.farmId;
+  if (!farmId) {
+    throw new Error("membership missing after create");
+  }
+  return { userId: user.id, farmId };
+}
+
 /**
  * Create a farmer account + farm + owner membership.
- * Uses an explicit transaction (not nested creates) for reliable SQLite writes.
  */
 export async function registerFarmAccount(
   input: RegisterFarmInput,
@@ -50,10 +118,10 @@ export async function registerFarmAccount(
   const farmName = input.farmName.trim();
   const city = input.city.trim();
   const county = input.county.trim();
-  const state = (input.state.trim().toUpperCase().slice(0, 2) || "IN");
+  const state = input.state.trim().toUpperCase().slice(0, 2) || "IN";
 
   const ipLimit = takeRateLimit(`signup:ip:${clientKey(input.clientIp)}`, {
-    limit: 8,
+    limit: 20,
     windowMs: 60 * 60 * 1000,
   });
   if (!ipLimit.ok) return { ok: false, error: "rate" };
@@ -81,44 +149,51 @@ export async function registerFarmAccount(
     const slug = await uniqueFarmSlug(farmName);
     const passwordHash = hashPassword(password);
 
-    const created = await prisma.$transaction(async (tx) => {
-      const farm = await tx.farm.create({
-        data: {
-          name: farmName,
-          slug,
+    let lastErr: unknown;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      try {
+        const created = await createFarmOwner({
+          name,
+          email,
+          passwordHash,
+          farmName,
+          slug: attempt === 0 ? slug : `${slug}-${randomBytes(2).toString("hex")}`,
           city,
           county,
           state,
-          tagline: "New farm on Herd 2 Home",
-          about:
-            "Farm profile created at signup. Edit details anytime from the operator portal.",
-        },
-      });
-      const user = await tx.user.create({
-        data: {
-          email,
-          name,
-          passwordHash,
-        },
-      });
-      await tx.farmMembership.create({
-        data: {
-          userId: user.id,
-          farmId: farm.id,
-          role: "owner",
-        },
-      });
-      return { userId: user.id, farmId: farm.id };
-    });
-
-    return { ok: true, ...created };
+        });
+        return { ok: true, ...created };
+      } catch (err) {
+        lastErr = err;
+        if (isRetryableLock(err) && attempt < 3) {
+          await sleep(75 * (attempt + 1));
+          continue;
+        }
+        break;
+      }
+    }
+    throw lastErr;
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    console.error("[registerFarmAccount] failed", message.slice(0, 300));
-    // Unique race after the exists check.
-    if (message.includes("Unique constraint") || message.includes("P2002")) {
-      return { ok: false, error: "exists" };
+    const code = prismaCode(err);
+    console.error("[registerFarmAccount] failed", code ?? "", message.slice(0, 400));
+    recordRequestError({
+      message: `[signup] ${code ?? "unknown"} ${message}`,
+      path: "/api/auth/signup",
+      method: "POST",
+      routePath: "/api/auth/signup",
+      routeType: "action",
+    });
+
+    if (message.includes("Unique constraint") || code === "P2002") {
+      return { ok: false, error: "exists", code };
     }
-    return { ok: false, error: "server" };
+    if (code === "P2021" || message.includes("does not exist")) {
+      return { ok: false, error: "schema", code };
+    }
+    if (isRetryableLock(err)) {
+      return { ok: false, error: "busy", code };
+    }
+    return { ok: false, error: "server", code };
   }
 }

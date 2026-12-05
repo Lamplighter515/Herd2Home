@@ -16,9 +16,9 @@ writeBootStatus({
 recordBootStep("start:entered", true, `node ${process.version}`);
 
 if (process.env.CURSOR_APP_ID || process.env.NODE_ENV === "production") {
-  process.env.DATABASE_URL = "file:/tmp/herd2home.db";
+  process.env.DATABASE_URL = "file:/tmp/herd2home.db?connection_limit=1";
 } else if (!process.env.DATABASE_URL?.trim()) {
-  process.env.DATABASE_URL = "file:./dev.db";
+  process.env.DATABASE_URL = "file:./dev.db?connection_limit=1";
 }
 recordBootStep("start:database-url", true, envFlags().databaseUrlKind);
 
