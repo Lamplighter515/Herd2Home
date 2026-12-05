@@ -1,15 +1,16 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
-/** Paths that must never be served over HTTP (packed seed DB, etc.). */
+/** Paths that must never be served over HTTP (SQLite / private asset trees). */
 function isBlockedAssetPath(pathname: string): boolean {
   const p = pathname.toLowerCase();
   if (p.includes("..")) return true;
   if (p.startsWith("/server-assets")) return true;
   if (p.startsWith("/data/")) return true;
+  if (p.startsWith("/prisma/") && (p.endsWith(".db") || p.includes("dev.db"))) return true;
   if (p.endsWith(".sqlite") || p.endsWith(".sqlite-journal")) return true;
   if (p.endsWith(".db") || p.endsWith(".db-journal")) return true;
-  if (p.endsWith(".bin") && p.includes("pilot-seed")) return true;
+  if (p.endsWith(".bin")) return true;
   return false;
 }
 
