@@ -9,6 +9,7 @@ const ERRORS: Record<string, string> = {
   password: "Password must be at least 10 characters.",
   exists: "An account with that email already exists. Sign in instead.",
   server: "Could not create your account. Try again in a moment.",
+  session: "Account was created but sign-in failed. Try signing in.",
 };
 
 export default async function SignupPage({
