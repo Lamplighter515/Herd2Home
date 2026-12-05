@@ -23,8 +23,11 @@ const nextConfig: NextConfig = {
   // abort as CSRF ("Invalid Server Actions request") and the form looks broken.
   experimental: {
     serverActions: {
+      // Browser Origin host must be listed when the reverse proxy's
+      // x-forwarded-host differs. Prefer ** so nested app hosts match.
       allowedOrigins: [
         "herd-2-home.apps.grok.bot",
+        "**.apps.grok.bot",
         "*.apps.grok.bot",
         "apps.grok.bot",
       ],

@@ -19,7 +19,18 @@ function hashToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
 
-export async function createSession(userId: string) {
+export type IssuedSession = {
+  token: string;
+  expiresAt: Date;
+  farmId: string | null;
+  secure: boolean;
+};
+
+/** Persist a session row and return values to set on a Response or cookie jar. */
+export async function issueSession(
+  userId: string,
+  farmId?: string | null,
+): Promise<IssuedSession> {
   const token = randomBytes(32).toString("hex");
   const expiresAt = new Date(Date.now() + SESSION_DAYS * 24 * 60 * 60 * 1000);
   await prisma.session.create({
@@ -29,14 +40,57 @@ export async function createSession(userId: string) {
       expiresAt,
     },
   });
+  return {
+    token,
+    expiresAt,
+    farmId: farmId ?? null,
+    secure: cookieSecure(),
+  };
+}
+
+/** Apply session cookies via next/headers (Server Actions). */
+export async function createSession(userId: string, farmId?: string | null) {
+  const session = await issueSession(userId, farmId);
   const jar = await cookies();
-  jar.set(SESSION_COOKIE, token, {
+  jar.set(SESSION_COOKIE, session.token, {
     httpOnly: true,
     sameSite: "lax",
-    secure: cookieSecure(),
+    secure: session.secure,
     path: "/",
-    expires: expiresAt,
+    expires: session.expiresAt,
   });
+  if (session.farmId) {
+    jar.set("h2h_farm", session.farmId, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: session.secure,
+      path: "/",
+      maxAge: 60 * 60 * 24 * 365,
+    });
+  }
+}
+
+/** Apply session cookies on a Route Handler redirect response. */
+export function applySessionCookies(
+  store: { set: (name: string, value: string, options: Record<string, unknown>) => void },
+  session: IssuedSession,
+) {
+  store.set(SESSION_COOKIE, session.token, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: session.secure,
+    path: "/",
+    expires: session.expiresAt,
+  });
+  if (session.farmId) {
+    store.set("h2h_farm", session.farmId, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: session.secure,
+      path: "/",
+      maxAge: 60 * 60 * 24 * 365,
+    });
+  }
 }
 
 export async function destroySession() {
