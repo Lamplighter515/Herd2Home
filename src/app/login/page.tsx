@@ -48,6 +48,12 @@ export default async function LoginPage({
         </form>
 
         <p className="mt-5 text-center text-sm">
+          New farm?{" "}
+          <a href="/signup" className="font-semibold text-[var(--brand)]">
+            Create an account
+          </a>
+        </p>
+        <p className="mt-2 text-center text-sm">
           <a href="/shop" className="font-semibold text-[var(--brand)]">
             ← Public buyer shop
           </a>
