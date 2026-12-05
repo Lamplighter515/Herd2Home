@@ -39,7 +39,6 @@ export default function ErrorPage({
             Try again
           </button>
           <a href="/shop">Go to shop</a>
-          <a href="/boot-diag">Diagnostics</a>
         </div>
       </div>
     </main>

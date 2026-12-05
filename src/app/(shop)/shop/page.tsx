@@ -41,7 +41,7 @@ export default async function ShopHomePage() {
         {farms.length === 0 ? (
           <p className="shop-muted">
             No farm listings are loaded yet. If this is the hosted pilot, the database may still be
-            seeding — refresh in a moment or open <a href="/boot-diag">/boot-diag</a>.
+            seeding — refresh in a moment.
           </p>
         ) : (
           <ul className="shop-farm-list">
