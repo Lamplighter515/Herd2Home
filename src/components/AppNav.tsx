@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { Farm, User } from "@prisma/client";
 import { logoutAction, switchFarmAction } from "@/app/actions/auth";
+import { ROLE_LABELS, type FarmRole } from "@/lib/roles";
 
 const LINKS = [
   { href: "/dashboard", label: "Dashboard" },
@@ -12,6 +13,7 @@ const LINKS = [
   { href: "/butchers", label: "Butchers" },
   { href: "/checkout", label: "Checkout" },
   { href: "/sms-templates", label: "SMS" },
+  { href: "/team", label: "Team" },
 ] as const;
 
 export function AppNav({
@@ -19,11 +21,13 @@ export function AppNav({
   farm,
   farms,
   pathname,
+  role,
 }: {
   user: User;
   farm: Farm;
   farms: Farm[];
   pathname: string;
+  role: FarmRole;
 }) {
   return (
     <header className="border-b border-[var(--line)] bg-[color-mix(in_srgb,var(--surface)_88%,transparent)] backdrop-blur">
@@ -78,6 +82,8 @@ export function AppNav({
           </form>
           <div className="text-sm text-[var(--muted)]">
             <span className="font-semibold text-[var(--ink)]">{user.name}</span>
+            <span className="mx-1">·</span>
+            <span>{ROLE_LABELS[role]}</span>
           </div>
           <Link href={`/shop/${farm.slug}`} className="text-sm font-semibold text-[var(--brand)]">
             Public shop
