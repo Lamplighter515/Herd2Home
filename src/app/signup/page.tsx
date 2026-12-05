@@ -8,18 +8,22 @@ const ERRORS: Record<string, string> = {
   password: "Password must be at least 10 characters.",
   exists: "An account with that email already exists. Sign in instead.",
   server: "Could not create your account. Try again in a moment.",
+  schema: "The farm database is still starting. Wait a few seconds and try again.",
+  busy: "The farm database is busy. Wait a moment and try again.",
   session: "Account was created but sign-in failed. Try signing in.",
 };
 
 export default async function SignupPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ error?: string; code?: string }>;
 }) {
   const user = await getSessionUser();
   if (user) redirect("/dashboard");
   const params = await searchParams;
-  const errorText = params.error ? ERRORS[params.error] ?? ERRORS.server : null;
+  const errorText = params.error
+    ? `${ERRORS[params.error] ?? ERRORS.server}${params.code ? ` (${params.code})` : ""}`
+    : null;
 
   return (
     <div className="flex min-h-screen items-center justify-center px-4 py-10">

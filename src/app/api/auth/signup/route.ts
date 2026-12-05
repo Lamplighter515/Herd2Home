@@ -68,7 +68,9 @@ export async function POST(request: NextRequest) {
   });
 
   if (!result.ok) {
-    return redirectTo(request, `/signup?error=${encodeURIComponent(result.error)}`);
+    const params = new URLSearchParams({ error: result.error });
+    if (result.code) params.set("code", result.code);
+    return redirectTo(request, `/signup?${params.toString()}`);
   }
 
   try {

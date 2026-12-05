@@ -34,14 +34,20 @@ function isHostedOrProduction() {
   return Boolean(process.env.CURSOR_APP_ID) || process.env.NODE_ENV === "production";
 }
 
+function withSqliteLimits(url) {
+  if (!url.startsWith("file:")) return url;
+  if (url.includes("connection_limit=")) return url;
+  return url.includes("?") ? `${url}&connection_limit=1` : `${url}?connection_limit=1`;
+}
+
 function resolveDatabaseUrl() {
-  if (isHostedOrProduction()) return `file:${hostedDbPath}`;
-  if (process.env.DATABASE_URL?.trim()) return process.env.DATABASE_URL.trim();
-  return "file:./dev.db";
+  if (isHostedOrProduction()) return withSqliteLimits(`file:${hostedDbPath}`);
+  if (process.env.DATABASE_URL?.trim()) return withSqliteLimits(process.env.DATABASE_URL.trim());
+  return withSqliteLimits("file:./dev.db");
 }
 
 function sqliteFileFromUrl(url) {
-  const raw = url.replace(/^file:/, "");
+  const raw = url.replace(/^file:/, "").split("?")[0];
   if (raw.startsWith("/")) return raw;
   return path.resolve(projectRoot, "prisma", raw.replace(/^\.\//, ""));
 }
@@ -70,6 +76,36 @@ function runNode(script, args, { fatal = true, env = process.env } = {}) {
   return true;
 }
 
+const REQUIRED_TABLES = ["User", "Farm", "FarmMembership", "Session"];
+const REQUIRED_FARM_COLUMNS = ["tagline", "about", "slug", "city", "county", "state"];
+const REQUIRED_USER_COLUMNS = ["email", "name", "passwordHash"];
+
+function tableColumns(db, table) {
+  try {
+    return db.prepare(`PRAGMA table_info("${table}")`).all().map((r) => r.name);
+  } catch {
+    return [];
+  }
+}
+
+function schemaComplete(db) {
+  for (const table of REQUIRED_TABLES) {
+    const row = db
+      .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?")
+      .get(table);
+    if (!row) return { ok: false, reason: `missing table ${table}` };
+  }
+  const farmCols = tableColumns(db, "Farm");
+  for (const col of REQUIRED_FARM_COLUMNS) {
+    if (!farmCols.includes(col)) return { ok: false, reason: `Farm missing ${col}` };
+  }
+  const userCols = tableColumns(db, "User");
+  for (const col of REQUIRED_USER_COLUMNS) {
+    if (!userCols.includes(col)) return { ok: false, reason: `User missing ${col}` };
+  }
+  return { ok: true, reason: "complete" };
+}
+
 function applySchemaWithNodeSqlite() {
   if (!existsSync(schemaSqlPath)) {
     console.error("[ensure-pilot-seed] missing", schemaSqlPath);
@@ -81,20 +117,37 @@ function applySchemaWithNodeSqlite() {
     const db = new DatabaseSync(dbFile);
     try {
       db.exec("PRAGMA foreign_keys = ON;");
-      const row = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='Farm'").get();
-      if (row) {
+      try {
+        db.exec("PRAGMA journal_mode = WAL;");
+      } catch {
+        // WAL is best-effort on some hosts
+      }
+      const check = schemaComplete(db);
+      if (check.ok) {
         console.log("[ensure-pilot-seed] schema already present in", dbFile);
         recordBootStep("schema:node-sqlite", true, "already present");
         return true;
       }
-      const sql = readFileSync(schemaSqlPath, "utf8");
-      db.exec(sql);
+      console.warn("[ensure-pilot-seed] incomplete schema:", check.reason);
+      // Empty DB → apply SQL. Partial/drifted DB → force Prisma db push below.
+      const farmRow = db
+        .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='Farm'")
+        .get();
+      if (!farmRow) {
+        const sql = readFileSync(schemaSqlPath, "utf8");
+        db.exec(sql);
+        const after = schemaComplete(db);
+        if (after.ok) {
+          console.log("[ensure-pilot-seed] applied schema.sql via node:sqlite →", dbFile);
+          recordBootStep("schema:node-sqlite", true, "applied schema.sql");
+          return true;
+        }
+      }
+      recordBootStep("schema:node-sqlite", false, check.reason);
+      return false;
     } finally {
       db.close();
     }
-    console.log("[ensure-pilot-seed] applied schema.sql via node:sqlite →", dbFile);
-    recordBootStep("schema:node-sqlite", true, "applied schema.sql");
-    return true;
   } catch (err) {
     console.error("[ensure-pilot-seed] node:sqlite schema apply failed", err);
     recordBootStep("schema:node-sqlite", false, err);
