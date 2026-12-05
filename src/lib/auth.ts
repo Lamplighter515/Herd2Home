@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { createHash, randomBytes } from "crypto";
 import { compareSync, hashSync } from "bcryptjs";
 import { prisma } from "@/lib/prisma";
+import { normalizeFarmRole } from "@/lib/roles";
 
 const SESSION_COOKIE = "h2h_session";
 const SESSION_DAYS = 14;
@@ -122,7 +123,14 @@ export async function requireFarmContext() {
   }
   const membership = user.memberships.find((m) => m.farmId === farmId);
   if (!membership) redirect("/login");
-  return { user, farm: membership.farm, farms: user.memberships.map((m) => m.farm) };
+  const role = normalizeFarmRole(membership.role);
+  return {
+    user,
+    farm: membership.farm,
+    farms: user.memberships.map((m) => m.farm),
+    membership,
+    role,
+  };
 }
 
 export function verifyPassword(password: string, passwordHash: string) {
