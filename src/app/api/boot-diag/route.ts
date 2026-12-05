@@ -10,25 +10,21 @@ import {
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
+/**
+ * Operator-only diagnosis. Fail closed unless BOOT_DIAG_TOKEN is set and
+ * presented via x-boot-diag-token (never via query string).
+ */
 function authorized(request: NextRequest): boolean {
   const expected = process.env.BOOT_DIAG_TOKEN?.trim();
-  if (!expected) {
-    // Private apps only; keep temporary diagnostics available while hunting ERROR digests.
-    // Prefer setting BOOT_DIAG_TOKEN for a later publish.
-    return true;
-  }
+  if (!expected) return false;
   const header = request.headers.get("x-boot-diag-token")?.trim();
-  const query = request.nextUrl.searchParams.get("token")?.trim();
-  return header === expected || query === expected;
+  return Boolean(header) && header === expected;
 }
 
-/**
- * Temporary hosted diagnosis endpoint.
- * Reports boot steps, listen target, and recent request digests/messages.
- */
 export async function GET(request: NextRequest) {
   if (!authorized(request)) {
-    return NextResponse.json({ ok: false }, { status: 401 });
+    // Do not advertise the endpoint when locked or misconfigured.
+    return new NextResponse(null, { status: 404 });
   }
 
   const bootStatus = readBootStatus();
