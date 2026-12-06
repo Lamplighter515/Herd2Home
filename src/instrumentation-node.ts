@@ -7,9 +7,9 @@ import path from "node:path";
  */
 export function ensureHostedPilotSeed() {
   if (process.env.CURSOR_APP_ID || process.env.NODE_ENV === "production") {
-    process.env.DATABASE_URL = "file:/tmp/herd2home.db?connection_limit=1";
+    process.env.DATABASE_URL = "file:/tmp/herd2home.db";
   } else if (!process.env.DATABASE_URL?.trim()) {
-    process.env.DATABASE_URL = "file:./dev.db?connection_limit=1";
+    process.env.DATABASE_URL = "file:./dev.db";
   }
 
   const script = path.join(process.cwd(), "scripts/ensure-pilot-seed.mjs");
@@ -25,7 +25,7 @@ export function ensureHostedPilotSeed() {
   });
   if (result.status !== 0) {
     console.error("[instrumentation] ensure-pilot-seed failed", result.status, result.error);
-  } else {
-    console.log("[instrumentation] ensure-pilot-seed ok");
+    throw new Error(`ensure-pilot-seed failed with status ${result.status ?? "null"}`);
   }
+  console.log("[instrumentation] ensure-pilot-seed ok");
 }

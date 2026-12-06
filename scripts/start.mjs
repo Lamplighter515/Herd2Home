@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { envFlags, ensureTmpDir, recordBootStep, writeBootStatus } from "./boot-status.mjs";
@@ -16,9 +16,10 @@ writeBootStatus({
 recordBootStep("start:entered", true, `node ${process.version}`);
 
 if (process.env.CURSOR_APP_ID || process.env.NODE_ENV === "production") {
-  process.env.DATABASE_URL = "file:/tmp/herd2home.db?connection_limit=1";
+  // Plain path only — must match ensure-pilot-seed / Prisma client.
+  process.env.DATABASE_URL = "file:/tmp/herd2home.db";
 } else if (!process.env.DATABASE_URL?.trim()) {
-  process.env.DATABASE_URL = "file:./dev.db?connection_limit=1";
+  process.env.DATABASE_URL = "file:./dev.db";
 }
 recordBootStep("start:database-url", true, envFlags().databaseUrlKind);
 
@@ -38,6 +39,24 @@ if (ensure.status !== 0) {
   process.exit(ensure.status ?? 1);
 }
 recordBootStep("start:ensure-pilot-seed", true);
+
+const readyPath = "/tmp/herd2home-db-ready.json";
+let readyOk = false;
+try {
+  if (existsSync(readyPath)) {
+    const ready = JSON.parse(readFileSync(readyPath, "utf8"));
+    readyOk = Boolean(ready?.ok);
+  }
+} catch (err) {
+  console.error("[start] could not read db ready file", err);
+}
+if (!readyOk) {
+  console.error("[start] database ready marker missing/false; refusing to serve requests");
+  recordBootStep("start:db-ready", false, "ready file missing or ok=false");
+  writeBootStatus({ phase: "start:failed-ready", ok: false });
+  process.exit(1);
+}
+recordBootStep("start:db-ready", true);
 
 // Invoke Next via node entrypoint — avoid pnpm shell shims that need `node` on PATH.
 const nextCli = path.join(projectRoot, "node_modules", "next", "dist", "bin", "next");

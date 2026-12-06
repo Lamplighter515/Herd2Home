@@ -1,5 +1,6 @@
+BEGIN;
 -- CreateTable
-CREATE TABLE "User" (
+CREATE TABLE IF NOT EXISTS "User" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "email" TEXT NOT NULL,
     "name" TEXT NOT NULL,
@@ -8,7 +9,7 @@ CREATE TABLE "User" (
 );
 
 -- CreateTable
-CREATE TABLE "Session" (
+CREATE TABLE IF NOT EXISTS "Session" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "token" TEXT NOT NULL,
     "userId" TEXT NOT NULL,
@@ -18,7 +19,7 @@ CREATE TABLE "Session" (
 );
 
 -- CreateTable
-CREATE TABLE "Farm" (
+CREATE TABLE IF NOT EXISTS "Farm" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "name" TEXT NOT NULL,
     "slug" TEXT NOT NULL,
@@ -32,7 +33,7 @@ CREATE TABLE "Farm" (
 );
 
 -- CreateTable
-CREATE TABLE "FarmMembership" (
+CREATE TABLE IF NOT EXISTS "FarmMembership" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "userId" TEXT NOT NULL,
     "farmId" TEXT NOT NULL,
@@ -43,7 +44,7 @@ CREATE TABLE "FarmMembership" (
 );
 
 -- CreateTable
-CREATE TABLE "Lot" (
+CREATE TABLE IF NOT EXISTS "Lot" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "farmId" TEXT NOT NULL,
     "name" TEXT NOT NULL,
@@ -54,7 +55,7 @@ CREATE TABLE "Lot" (
 );
 
 -- CreateTable
-CREATE TABLE "MedicineProduct" (
+CREATE TABLE IF NOT EXISTS "MedicineProduct" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "farmId" TEXT NOT NULL,
     "name" TEXT NOT NULL,
@@ -65,7 +66,7 @@ CREATE TABLE "MedicineProduct" (
 );
 
 -- CreateTable
-CREATE TABLE "Animal" (
+CREATE TABLE IF NOT EXISTS "Animal" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "farmId" TEXT NOT NULL,
     "lotId" TEXT,
@@ -106,7 +107,7 @@ CREATE TABLE "Animal" (
 );
 
 -- CreateTable
-CREATE TABLE "CostEntry" (
+CREATE TABLE IF NOT EXISTS "CostEntry" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "farmId" TEXT NOT NULL,
     "lotId" TEXT,
@@ -123,7 +124,7 @@ CREATE TABLE "CostEntry" (
 );
 
 -- CreateTable
-CREATE TABLE "CostAllocation" (
+CREATE TABLE IF NOT EXISTS "CostAllocation" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "costEntryId" TEXT NOT NULL,
     "animalId" TEXT NOT NULL,
@@ -135,7 +136,7 @@ CREATE TABLE "CostAllocation" (
 );
 
 -- CreateTable
-CREATE TABLE "AnimalStatusHistory" (
+CREATE TABLE IF NOT EXISTS "AnimalStatusHistory" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "animalId" TEXT NOT NULL,
     "fromStatus" TEXT,
@@ -146,7 +147,7 @@ CREATE TABLE "AnimalStatusHistory" (
 );
 
 -- CreateTable
-CREATE TABLE "WeightEvent" (
+CREATE TABLE IF NOT EXISTS "WeightEvent" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "animalId" TEXT NOT NULL,
     "weighedAt" DATETIME NOT NULL,
@@ -159,7 +160,7 @@ CREATE TABLE "WeightEvent" (
 );
 
 -- CreateTable
-CREATE TABLE "HealthEvent" (
+CREATE TABLE IF NOT EXISTS "HealthEvent" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "animalId" TEXT NOT NULL,
     "eventAt" DATETIME NOT NULL,
@@ -180,7 +181,7 @@ CREATE TABLE "HealthEvent" (
 );
 
 -- CreateTable
-CREATE TABLE "BreedingEvent" (
+CREATE TABLE IF NOT EXISTS "BreedingEvent" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "femaleId" TEXT NOT NULL,
     "method" TEXT NOT NULL DEFAULT 'NATURAL',
@@ -196,7 +197,7 @@ CREATE TABLE "BreedingEvent" (
 );
 
 -- CreateTable
-CREATE TABLE "Pregnancy" (
+CREATE TABLE IF NOT EXISTS "Pregnancy" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "femaleId" TEXT NOT NULL,
     "breedingEventId" TEXT,
@@ -213,7 +214,7 @@ CREATE TABLE "Pregnancy" (
 );
 
 -- CreateTable
-CREATE TABLE "AnimalShareSlot" (
+CREATE TABLE IF NOT EXISTS "AnimalShareSlot" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "animalId" TEXT NOT NULL,
     "ownerName" TEXT NOT NULL,
@@ -226,7 +227,7 @@ CREATE TABLE "AnimalShareSlot" (
 );
 
 -- CreateTable
-CREATE TABLE "Butcher" (
+CREATE TABLE IF NOT EXISTS "Butcher" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "farmId" TEXT NOT NULL,
     "name" TEXT NOT NULL,
@@ -239,7 +240,7 @@ CREATE TABLE "Butcher" (
 );
 
 -- CreateTable
-CREATE TABLE "ButcherPriceItem" (
+CREATE TABLE IF NOT EXISTS "ButcherPriceItem" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "butcherId" TEXT NOT NULL,
     "label" TEXT NOT NULL,
@@ -249,7 +250,7 @@ CREATE TABLE "ButcherPriceItem" (
 );
 
 -- CreateTable
-CREATE TABLE "ProcessorJob" (
+CREATE TABLE IF NOT EXISTS "ProcessorJob" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "farmId" TEXT NOT NULL,
     "butcherId" TEXT,
@@ -263,7 +264,7 @@ CREATE TABLE "ProcessorJob" (
 );
 
 -- CreateTable
-CREATE TABLE "ProcessorJobAnimal" (
+CREATE TABLE IF NOT EXISTS "ProcessorJobAnimal" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "jobId" TEXT NOT NULL,
     "animalId" TEXT NOT NULL,
@@ -272,7 +273,7 @@ CREATE TABLE "ProcessorJobAnimal" (
 );
 
 -- CreateTable
-CREATE TABLE "CutSheet" (
+CREATE TABLE IF NOT EXISTS "CutSheet" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "jobId" TEXT NOT NULL,
     "species" TEXT NOT NULL,
@@ -283,7 +284,7 @@ CREATE TABLE "CutSheet" (
 );
 
 -- CreateTable
-CREATE TABLE "FreezerPackage" (
+CREATE TABLE IF NOT EXISTS "FreezerPackage" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "farmId" TEXT NOT NULL,
     "animalId" TEXT,
@@ -298,7 +299,7 @@ CREATE TABLE "FreezerPackage" (
 );
 
 -- CreateTable
-CREATE TABLE "BuyerOrder" (
+CREATE TABLE IF NOT EXISTS "BuyerOrder" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "accessToken" TEXT NOT NULL,
     "farmId" TEXT NOT NULL,
@@ -320,7 +321,7 @@ CREATE TABLE "BuyerOrder" (
 );
 
 -- CreateTable
-CREATE TABLE "FarmSmsTemplate" (
+CREATE TABLE IF NOT EXISTS "FarmSmsTemplate" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "farmId" TEXT NOT NULL,
     "kind" TEXT NOT NULL,
@@ -331,7 +332,7 @@ CREATE TABLE "FarmSmsTemplate" (
 );
 
 -- CreateTable
-CREATE TABLE "SmsOptOut" (
+CREATE TABLE IF NOT EXISTS "SmsOptOut" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "phoneE164" TEXT NOT NULL,
     "reason" TEXT,
@@ -339,7 +340,7 @@ CREATE TABLE "SmsOptOut" (
 );
 
 -- CreateTable
-CREATE TABLE "OrderSmsEvent" (
+CREATE TABLE IF NOT EXISTS "OrderSmsEvent" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "orderId" TEXT NOT NULL,
     "kind" TEXT NOT NULL,
@@ -353,7 +354,7 @@ CREATE TABLE "OrderSmsEvent" (
 );
 
 -- CreateTable
-CREATE TABLE "OrderItem" (
+CREATE TABLE IF NOT EXISTS "OrderItem" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "orderId" TEXT NOT NULL,
     "packageId" TEXT,
@@ -364,7 +365,7 @@ CREATE TABLE "OrderItem" (
 );
 
 -- CreateTable
-CREATE TABLE "ShareOwner" (
+CREATE TABLE IF NOT EXISTS "ShareOwner" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "orderId" TEXT NOT NULL,
     "animalId" TEXT,
@@ -375,89 +376,89 @@ CREATE TABLE "ShareOwner" (
 );
 
 -- CreateIndex
-CREATE UNIQUE INDEX "User_email_key" ON "User"("email");
+CREATE UNIQUE INDEX IF NOT EXISTS "User_email_key" ON "User"("email");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "Session_token_key" ON "Session"("token");
+CREATE UNIQUE INDEX IF NOT EXISTS "Session_token_key" ON "Session"("token");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "Farm_slug_key" ON "Farm"("slug");
+CREATE UNIQUE INDEX IF NOT EXISTS "Farm_slug_key" ON "Farm"("slug");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "FarmMembership_userId_farmId_key" ON "FarmMembership"("userId", "farmId");
+CREATE UNIQUE INDEX IF NOT EXISTS "FarmMembership_userId_farmId_key" ON "FarmMembership"("userId", "farmId");
 
 -- CreateIndex
-CREATE INDEX "Animal_farmId_status_idx" ON "Animal"("farmId", "status");
+CREATE INDEX IF NOT EXISTS "Animal_farmId_status_idx" ON "Animal"("farmId", "status");
 
 -- CreateIndex
-CREATE INDEX "Animal_farmId_species_idx" ON "Animal"("farmId", "species");
+CREATE INDEX IF NOT EXISTS "Animal_farmId_species_idx" ON "Animal"("farmId", "species");
 
 -- CreateIndex
-CREATE INDEX "Animal_farmId_eid_idx" ON "Animal"("farmId", "eid");
+CREATE INDEX IF NOT EXISTS "Animal_farmId_eid_idx" ON "Animal"("farmId", "eid");
 
 -- CreateIndex
-CREATE INDEX "Animal_farmId_availableForSale_idx" ON "Animal"("farmId", "availableForSale");
+CREATE INDEX IF NOT EXISTS "Animal_farmId_availableForSale_idx" ON "Animal"("farmId", "availableForSale");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "Animal_farmId_tag_key" ON "Animal"("farmId", "tag");
+CREATE UNIQUE INDEX IF NOT EXISTS "Animal_farmId_tag_key" ON "Animal"("farmId", "tag");
 
 -- CreateIndex
-CREATE INDEX "CostEntry_farmId_incurredAt_idx" ON "CostEntry"("farmId", "incurredAt");
+CREATE INDEX IF NOT EXISTS "CostEntry_farmId_incurredAt_idx" ON "CostEntry"("farmId", "incurredAt");
 
 -- CreateIndex
-CREATE INDEX "CostEntry_lotId_idx" ON "CostEntry"("lotId");
+CREATE INDEX IF NOT EXISTS "CostEntry_lotId_idx" ON "CostEntry"("lotId");
 
 -- CreateIndex
-CREATE INDEX "CostEntry_category_idx" ON "CostEntry"("category");
+CREATE INDEX IF NOT EXISTS "CostEntry_category_idx" ON "CostEntry"("category");
 
 -- CreateIndex
-CREATE INDEX "CostAllocation_animalId_idx" ON "CostAllocation"("animalId");
+CREATE INDEX IF NOT EXISTS "CostAllocation_animalId_idx" ON "CostAllocation"("animalId");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "CostAllocation_costEntryId_animalId_key" ON "CostAllocation"("costEntryId", "animalId");
+CREATE UNIQUE INDEX IF NOT EXISTS "CostAllocation_costEntryId_animalId_key" ON "CostAllocation"("costEntryId", "animalId");
 
 -- CreateIndex
-CREATE INDEX "AnimalStatusHistory_animalId_changedAt_idx" ON "AnimalStatusHistory"("animalId", "changedAt");
+CREATE INDEX IF NOT EXISTS "AnimalStatusHistory_animalId_changedAt_idx" ON "AnimalStatusHistory"("animalId", "changedAt");
 
 -- CreateIndex
-CREATE INDEX "WeightEvent_animalId_weighedAt_idx" ON "WeightEvent"("animalId", "weighedAt");
+CREATE INDEX IF NOT EXISTS "WeightEvent_animalId_weighedAt_idx" ON "WeightEvent"("animalId", "weighedAt");
 
 -- CreateIndex
-CREATE INDEX "HealthEvent_animalId_eventAt_idx" ON "HealthEvent"("animalId", "eventAt");
+CREATE INDEX IF NOT EXISTS "HealthEvent_animalId_eventAt_idx" ON "HealthEvent"("animalId", "eventAt");
 
 -- CreateIndex
-CREATE INDEX "HealthEvent_meatWithdrawalEndsAt_idx" ON "HealthEvent"("meatWithdrawalEndsAt");
+CREATE INDEX IF NOT EXISTS "HealthEvent_meatWithdrawalEndsAt_idx" ON "HealthEvent"("meatWithdrawalEndsAt");
 
 -- CreateIndex
-CREATE INDEX "BreedingEvent_femaleId_idx" ON "BreedingEvent"("femaleId");
+CREATE INDEX IF NOT EXISTS "BreedingEvent_femaleId_idx" ON "BreedingEvent"("femaleId");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "Pregnancy_breedingEventId_key" ON "Pregnancy"("breedingEventId");
+CREATE UNIQUE INDEX IF NOT EXISTS "Pregnancy_breedingEventId_key" ON "Pregnancy"("breedingEventId");
 
 -- CreateIndex
-CREATE INDEX "Pregnancy_femaleId_dueDate_idx" ON "Pregnancy"("femaleId", "dueDate");
+CREATE INDEX IF NOT EXISTS "Pregnancy_femaleId_dueDate_idx" ON "Pregnancy"("femaleId", "dueDate");
 
 -- CreateIndex
-CREATE INDEX "Pregnancy_dueDate_idx" ON "Pregnancy"("dueDate");
+CREATE INDEX IF NOT EXISTS "Pregnancy_dueDate_idx" ON "Pregnancy"("dueDate");
 
 -- CreateIndex
-CREATE INDEX "AnimalShareSlot_animalId_idx" ON "AnimalShareSlot"("animalId");
+CREATE INDEX IF NOT EXISTS "AnimalShareSlot_animalId_idx" ON "AnimalShareSlot"("animalId");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "ProcessorJobAnimal_jobId_animalId_key" ON "ProcessorJobAnimal"("jobId", "animalId");
+CREATE UNIQUE INDEX IF NOT EXISTS "ProcessorJobAnimal_jobId_animalId_key" ON "ProcessorJobAnimal"("jobId", "animalId");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "CutSheet_jobId_key" ON "CutSheet"("jobId");
+CREATE UNIQUE INDEX IF NOT EXISTS "CutSheet_jobId_key" ON "CutSheet"("jobId");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "BuyerOrder_accessToken_key" ON "BuyerOrder"("accessToken");
+CREATE UNIQUE INDEX IF NOT EXISTS "BuyerOrder_accessToken_key" ON "BuyerOrder"("accessToken");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "FarmSmsTemplate_farmId_kind_key" ON "FarmSmsTemplate"("farmId", "kind");
+CREATE UNIQUE INDEX IF NOT EXISTS "FarmSmsTemplate_farmId_kind_key" ON "FarmSmsTemplate"("farmId", "kind");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "SmsOptOut_phoneE164_key" ON "SmsOptOut"("phoneE164");
+CREATE UNIQUE INDEX IF NOT EXISTS "SmsOptOut_phoneE164_key" ON "SmsOptOut"("phoneE164");
 
 -- CreateIndex
-CREATE INDEX "OrderSmsEvent_orderId_kind_idx" ON "OrderSmsEvent"("orderId", "kind");
-
+CREATE INDEX IF NOT EXISTS "OrderSmsEvent_orderId_kind_idx" ON "OrderSmsEvent"("orderId", "kind");
+COMMIT;

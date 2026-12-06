@@ -1,11 +1,11 @@
 import type { NextConfig } from "next";
 
 // Hosted / production always uses /tmp (writable). Ignore any baked/local DATABASE_URL.
-// connection_limit=1 avoids SQLite "database is locked" during signup writes.
+// Plain file path so ensure-pilot-seed (node:sqlite) and Prisma open the same DB.
 if (process.env.CURSOR_APP_ID || process.env.NODE_ENV === "production") {
-  process.env.DATABASE_URL = "file:/tmp/herd2home.db?connection_limit=1";
+  process.env.DATABASE_URL = "file:/tmp/herd2home.db";
 } else if (!process.env.DATABASE_URL?.trim()) {
-  process.env.DATABASE_URL = "file:./dev.db?connection_limit=1";
+  process.env.DATABASE_URL = "file:./dev.db";
 }
 
 const nextConfig: NextConfig = {

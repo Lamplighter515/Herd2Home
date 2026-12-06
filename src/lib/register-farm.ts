@@ -50,6 +50,18 @@ function prismaCode(err: unknown): string | undefined {
   return match?.[0];
 }
 
+function prismaMissingTable(err: unknown): string | undefined {
+  if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2021") {
+    const meta = err.meta as { table?: unknown; modelName?: unknown } | undefined;
+    const table = typeof meta?.table === "string" ? meta.table : undefined;
+    const model = typeof meta?.modelName === "string" ? meta.modelName : undefined;
+    return table || model;
+  }
+  const message = err instanceof Error ? err.message : String(err);
+  const match = message.match(/table `([^`]+)` does not exist/i);
+  return match?.[1];
+}
+
 function failureReason(err: unknown): string {
   const message = err instanceof Error ? err.message : String(err);
   if (message.includes("Interactive transactions") || message.includes("Transaction API")) {
@@ -205,9 +217,17 @@ export async function registerFarmAccount(
     const message = err instanceof Error ? err.message : String(err);
     const code = prismaCode(err);
     const reason = failureReason(err);
-    console.error("[registerFarmAccount]", reason, code ?? "", message.slice(0, 400));
+    const missingTable = reason === "missing_table" ? prismaMissingTable(err) : undefined;
+    const reasonWithTable = missingTable ? `${reason}:${missingTable}` : reason;
+    console.error(
+      "[registerFarmAccount]",
+      reasonWithTable,
+      code ?? "",
+      `db=${process.env.DATABASE_URL ?? "unset"}`,
+      message.slice(0, 400),
+    );
     recordRequestError({
-      message: `[signup] ${reason} ${code ?? ""} ${message}`,
+      message: `[signup] ${reasonWithTable} ${code ?? ""} ${message}`,
       path: "/api/auth/signup",
       method: "POST",
       routePath: "/api/auth/signup",
@@ -215,14 +235,14 @@ export async function registerFarmAccount(
     });
 
     if (reason === "unique" || code === "P2002") {
-      return { ok: false, error: "exists", code, reason };
+      return { ok: false, error: "exists", code, reason: reasonWithTable };
     }
     if (reason === "missing_table") {
-      return { ok: false, error: "schema", code, reason };
+      return { ok: false, error: "schema", code, reason: reasonWithTable };
     }
     if (reason === "db_locked") {
-      return { ok: false, error: "busy", code, reason };
+      return { ok: false, error: "busy", code, reason: reasonWithTable };
     }
-    return { ok: false, error: "server", code, reason };
+    return { ok: false, error: "server", code, reason: reasonWithTable };
   }
 }
