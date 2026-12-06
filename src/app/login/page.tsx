@@ -10,7 +10,7 @@ const ERRORS: Record<string, { text: string; signupHint?: boolean }> = {
     signupHint: true,
   },
   schema: {
-    text: "The farm database is still starting. Wait a few seconds and try again.",
+    text: "The farm database is still starting or unreachable. Check /status, wait a few seconds, then try again.",
   },
   origin: {
     text: "Sign-in was blocked by a security check. Open this app directly (not an embedded preview) and try again.",

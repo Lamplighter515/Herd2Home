@@ -11,7 +11,8 @@ const ERRORS: Record<string, string> = {
   invite: "That signup invite code is not valid.",
   full: "This pilot is at capacity for new farms. Ask the operator for access.",
   server: "Could not create your account. Try again in a moment.",
-  schema: "The farm database is still starting. Wait a few seconds and try again.",
+  schema:
+    "The farm database is still starting or unreachable. Wait a few seconds, check /status, then try again.",
   busy: "The farm database is busy. Wait a moment and try again.",
   session: "Account was created but sign-in failed. Try signing in.",
 };
@@ -105,7 +106,16 @@ export default async function SignupPage({
           </div>
 
           {errorText ? (
-            <p className="text-sm font-semibold text-red-700">{errorText}</p>
+            <div className="space-y-2">
+              <p className="text-sm font-semibold text-red-700">{errorText}</p>
+              {params.error === "schema" ? (
+                <p className="text-center text-xs">
+                  <a href="/status" className="font-semibold text-[var(--brand)]">
+                    Check database status
+                  </a>
+                </p>
+              ) : null}
+            </div>
           ) : null}
 
           <button type="submit" className="btn w-full">
