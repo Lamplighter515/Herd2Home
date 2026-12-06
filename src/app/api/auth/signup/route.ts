@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server";
 import { applySessionCookies, issueSession } from "@/lib/auth";
 import {
   assertSameAppPost,
+  cookieSecureForRequest,
   readFormFields,
   redirectTo,
 } from "@/lib/auth-http";
@@ -66,7 +67,9 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const session = await issueSession(result.userId, result.farmId);
+    const session = await issueSession(result.userId, result.farmId, {
+      secure: cookieSecureForRequest(request),
+    });
     const response = redirectTo(request, "/dashboard");
     applySessionCookies(response.cookies, session);
     return response;
