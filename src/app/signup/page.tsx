@@ -16,13 +16,14 @@ const ERRORS: Record<string, string> = {
 export default async function SignupPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string; code?: string }>;
+  searchParams: Promise<{ error?: string; code?: string; reason?: string }>;
 }) {
   const user = await getSessionUser();
   if (user) redirect("/dashboard");
   const params = await searchParams;
+  const detail = [params.code, params.reason].filter(Boolean).join(" / ");
   const errorText = params.error
-    ? `${ERRORS[params.error] ?? ERRORS.server}${params.code ? ` (${params.code})` : ""}`
+    ? `${ERRORS[params.error] ?? ERRORS.server}${detail ? ` (${detail})` : ""}`
     : null;
 
   return (

@@ -1,7 +1,12 @@
 import { createHash } from "crypto";
-import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { applySessionCookies, issueSession, verifyPassword } from "@/lib/auth";
+import {
+  assertSameAppPost,
+  readFormFields,
+  redirectTo,
+} from "@/lib/auth-http";
+import { recordRequestError } from "@/lib/boot-diag";
 import { prisma } from "@/lib/prisma";
 import { takeRateLimit } from "@/lib/rate-limit";
 
@@ -17,50 +22,32 @@ function clientKey(ip: string): string {
   return createHash("sha256").update(ip || "unknown").digest("hex").slice(0, 32);
 }
 
-function publicOrigin(request: NextRequest): string {
-  const origin = request.headers.get("origin");
-  if (origin) {
-    try {
-      return new URL(origin).origin;
-    } catch {
-      // fall through
-    }
-  }
-  const referer = request.headers.get("referer");
-  if (referer) {
-    try {
-      return new URL(referer).origin;
-    } catch {
-      // fall through
-    }
-  }
-  const host =
-    request.headers.get("x-forwarded-host")?.split(",")[0]?.trim() ||
-    request.headers.get("host") ||
-    "localhost:3000";
-  const proto =
-    request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim() ||
-    (host.includes("localhost") || host.startsWith("127.") ? "http" : "https");
-  return `${proto}://${host}`;
-}
-
-function redirectTo(request: NextRequest, path: string) {
-  return NextResponse.redirect(new URL(path, publicOrigin(request)), 303);
-}
-
 /** Classic form POST login — same proxy-safe path as signup. */
 export async function POST(request: NextRequest) {
-  let formData: FormData;
-  try {
-    formData = await request.formData();
-  } catch {
+  const sameApp = assertSameAppPost(request);
+  if (!sameApp.ok) {
+    recordRequestError({
+      message: `[login] ${sameApp.reason}`,
+      path: "/api/auth/login",
+      method: "POST",
+    });
     return redirectTo(request, "/login?error=1");
   }
 
-  const email = String(formData.get("email") ?? "")
+  const parsed = await readFormFields(request);
+  if (!parsed.ok) {
+    recordRequestError({
+      message: `[login] ${parsed.reason}`,
+      path: "/api/auth/login",
+      method: "POST",
+    });
+    return redirectTo(request, "/login?error=1");
+  }
+
+  const email = String(parsed.fields.email ?? "")
     .trim()
     .toLowerCase();
-  const password = String(formData.get("password") ?? "");
+  const password = String(parsed.fields.password ?? "");
   const ip = clientIp(request);
 
   const ipLimit = takeRateLimit(`login:ip:${clientKey(ip)}`, {
@@ -94,6 +81,11 @@ export async function POST(request: NextRequest) {
     return response;
   } catch (err) {
     console.error("[api/auth/login] failed", err instanceof Error ? err.message : err);
+    recordRequestError({
+      message: `[login] ${err instanceof Error ? err.message : String(err)}`,
+      path: "/api/auth/login",
+      method: "POST",
+    });
     return redirectTo(request, "/login?error=1");
   }
 }
