@@ -26,6 +26,8 @@ recordBootStep("start:database-url", true, envFlags().databaseUrlKind);
 const ensureEnv = {
   ...process.env,
   NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --experimental-sqlite`.trim(),
+  // start.mjs is the primary ensure — wait for the lock rather than skip.
+  H2H_ENSURE_IF_LOCKED: "wait",
 };
 const ensure = spawnSync(process.execPath, [path.join(projectRoot, "scripts/ensure-pilot-seed.mjs")], {
   stdio: "inherit",
@@ -33,12 +35,16 @@ const ensure = spawnSync(process.execPath, [path.join(projectRoot, "scripts/ensu
   cwd: projectRoot,
 });
 if (ensure.status !== 0) {
-  console.error("[start] ensure-pilot-seed failed; refusing to start without a database");
-  recordBootStep("start:ensure-pilot-seed", false, `exit=${ensure.status ?? "null"}`);
-  writeBootStatus({ phase: "start:failed-ensure", ok: false });
-  process.exit(ensure.status ?? 1);
+  // Degrade: still serve Next. Public routes tolerate a missing/empty DB.
+  console.error(
+    "[start] ensure-pilot-seed failed; starting Next anyway so public pages stay up",
+    `exit=${ensure.status ?? "null"}`,
+  );
+  recordBootStep("start:ensure-pilot-seed", false, `exit=${ensure.status ?? "null"}; continuing`);
+  writeBootStatus({ phase: "start:ensure-degraded", ok: false });
+} else {
+  recordBootStep("start:ensure-pilot-seed", true);
 }
-recordBootStep("start:ensure-pilot-seed", true);
 
 const readyPath = "/tmp/herd2home-db-ready.json";
 let readyOk = false;
@@ -50,13 +56,16 @@ try {
 } catch (err) {
   console.error("[start] could not read db ready file", err);
 }
+recordBootStep(
+  "start:db-ready",
+  readyOk,
+  readyOk ? "ready ok" : "ready missing/false — serving degraded",
+);
 if (!readyOk) {
-  console.error("[start] database ready marker missing/false; refusing to serve requests");
-  recordBootStep("start:db-ready", false, "ready file missing or ok=false");
-  writeBootStatus({ phase: "start:failed-ready", ok: false });
-  process.exit(1);
+  console.warn(
+    "[start] database ready marker missing/false; serving anyway (shop/home degrade without DB)",
+  );
 }
-recordBootStep("start:db-ready", true);
 
 // Invoke Next via node entrypoint — avoid pnpm shell shims that need `node` on PATH.
 const nextCli = path.join(projectRoot, "node_modules", "next", "dist", "bin", "next");
@@ -69,9 +78,16 @@ recordBootStep(
   existsSync(nextBuildId) ? "BUILD_ID present" : "BUILD_ID missing",
 );
 
+if (!existsSync(nextCli)) {
+  console.error("[start] next cli missing — cannot serve");
+  writeBootStatus({ phase: "start:failed-no-next", ok: false });
+  process.exit(1);
+}
+
 writeBootStatus({
   phase: "start:spawning-next",
   ok: true,
+  dbReady: readyOk,
   listen: { host: "0.0.0.0", port },
   env: envFlags(),
 });
@@ -87,6 +103,7 @@ recordBootStep("start:next-spawned", true, `pid=${child.pid ?? "unknown"}`);
 writeBootStatus({
   phase: "start:next-spawned",
   ok: true,
+  dbReady: readyOk,
   listen: { host: "0.0.0.0", port },
   nextPid: child.pid ?? null,
 });

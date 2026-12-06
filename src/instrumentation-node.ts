@@ -4,6 +4,9 @@ import path from "node:path";
 /**
  * Node-only cold-start seed. Imported only from instrumentation when
  * NEXT_RUNTIME === "nodejs" so Edge analysis never sees these APIs.
+ *
+ * Never throw — a failed ensure must not take down Next.js register()
+ * or every request. Public pages degrade when the DB is not ready yet.
  */
 export function ensureHostedPilotSeed() {
   if (process.env.CURSOR_APP_ID || process.env.NODE_ENV === "production") {
@@ -20,12 +23,18 @@ export function ensureHostedPilotSeed() {
       ...process.env,
       // node:sqlite is experimental on some 22.x builds; keep the flag harmless elsewhere.
       NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --experimental-sqlite`.trim(),
+      // Instrumentation may race with start.mjs / sibling workers — skip if locked.
+      H2H_ENSURE_IF_LOCKED: "skip",
     },
     cwd: process.cwd(),
   });
   if (result.status !== 0) {
-    console.error("[instrumentation] ensure-pilot-seed failed", result.status, result.error);
-    throw new Error(`ensure-pilot-seed failed with status ${result.status ?? "null"}`);
+    console.error(
+      "[instrumentation] ensure-pilot-seed failed (continuing without blocking serve)",
+      result.status,
+      result.error,
+    );
+    return;
   }
   console.log("[instrumentation] ensure-pilot-seed ok");
 }
