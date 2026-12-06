@@ -30,6 +30,7 @@ export type IssuedSession = {
 export async function issueSession(
   userId: string,
   farmId?: string | null,
+  opts?: { secure?: boolean },
 ): Promise<IssuedSession> {
   const token = randomBytes(32).toString("hex");
   const expiresAt = new Date(Date.now() + SESSION_DAYS * 24 * 60 * 60 * 1000);
@@ -44,7 +45,7 @@ export async function issueSession(
     token,
     expiresAt,
     farmId: farmId ?? null,
-    secure: cookieSecure(),
+    secure: opts?.secure ?? cookieSecure(),
   };
 }
 
@@ -180,7 +181,8 @@ export async function requireFarmContext() {
   const user = await requireUser();
   const farmId = await getActiveFarmId(user.id);
   if (!farmId) {
-    throw new Error("No farm membership");
+    // Signed in but no farm — send to signup rather than a digest 500.
+    redirect("/signup?error=missing");
   }
   const membership = user.memberships.find((m) => m.farmId === farmId);
   if (!membership) redirect("/login");

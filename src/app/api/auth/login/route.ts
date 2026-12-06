@@ -3,10 +3,12 @@ import type { NextRequest } from "next/server";
 import { applySessionCookies, issueSession, verifyPassword } from "@/lib/auth";
 import {
   assertSameAppPost,
+  cookieSecureForRequest,
   readFormFields,
   redirectTo,
 } from "@/lib/auth-http";
 import { recordRequestError } from "@/lib/boot-diag";
+import { ensureDbSchema } from "@/lib/ensure-schema";
 import { prisma } from "@/lib/prisma";
 import { takeRateLimit } from "@/lib/rate-limit";
 
@@ -65,6 +67,16 @@ export async function POST(request: NextRequest) {
   }
 
   try {
+    const schema = await ensureDbSchema();
+    if (!schema.ok) {
+      recordRequestError({
+        message: `[login] ${schema.reason}`,
+        path: "/api/auth/login",
+        method: "POST",
+      });
+      return redirectTo(request, `/login?error=1`);
+    }
+
     const user = await prisma.user.findUnique({
       where: { email },
       include: { memberships: { orderBy: { farm: { name: "asc" } } } },
@@ -75,7 +87,9 @@ export async function POST(request: NextRequest) {
     }
 
     const farmId = user.memberships[0]?.farmId ?? null;
-    const session = await issueSession(user.id, farmId);
+    const session = await issueSession(user.id, farmId, {
+      secure: cookieSecureForRequest(request),
+    });
     const response = redirectTo(request, "/dashboard");
     applySessionCookies(response.cookies, session);
     return response;

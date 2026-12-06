@@ -13,6 +13,7 @@
     "db:studio": "prisma studio",
     "test:empty-tmp-signup": "node --experimental-sqlite ./scripts/test-empty-tmp-signup.mjs",
     "test:lazy-schema-signup": "node --experimental-sqlite ./scripts/test-lazy-schema-signup.mjs",
+    "test:proxy-login-redirect": "node --experimental-sqlite ./scripts/test-proxy-login-redirect.mjs",
     "postinstall": "prisma generate"
   },
   "dependencies": {

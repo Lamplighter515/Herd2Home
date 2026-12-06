@@ -34,39 +34,69 @@ export function isAllowedAppHost(host: string | null): boolean {
 }
 
 /**
- * Redirect base from the request's own Host / x-forwarded-host only.
- * Never trust Origin/Referer (open-redirect risk). Pin hosted redirects to
- * this app's exact public host — never a sibling *.apps.grok.bot host.
+ * Public origin for absolute links. Prefer forwarded host/proto from the
+ * reverse proxy; never trust Origin/Referer (open-redirect risk).
  */
 export function publicOrigin(request: NextRequest): string {
   const forwarded = hostOnly(request.headers.get("x-forwarded-host"));
   const hostHeader = hostOnly(request.headers.get("host"));
-  let host = forwarded || hostHeader || "localhost:3000";
+  const host = forwarded || hostHeader || "localhost:3000";
+  const protoHeader = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
 
-  const hostLooksInternal =
-    host.startsWith("127.") || host.includes("localhost") || !host.includes(".");
-
-  if (process.env.CURSOR_APP_ID) {
-    // Always use the known public host on Cursor hosting.
+  if (host === PUBLIC_APP_HOST || (forwarded === PUBLIC_APP_HOST)) {
     return `https://${PUBLIC_APP_HOST}`;
   }
 
-  if (host === PUBLIC_APP_HOST) {
-    return `https://${PUBLIC_APP_HOST}`;
+  if (LOCAL_DEV_HOSTS.has(host)) {
+    const proto = protoHeader === "https" ? "https" : "http";
+    return `${proto}://${host}`;
   }
 
-  // Reject accidental sibling-app hosts in the Host header.
+  // Sibling apps host — pin to this app on Cursor hosting.
   if (host.endsWith(".apps.grok.bot") && host !== PUBLIC_APP_HOST) {
     return `https://${PUBLIC_APP_HOST}`;
   }
 
-  const protoHeader = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
+  if (process.env.CURSOR_APP_ID) {
+    // Unknown internal host behind Cursor proxy → public app URL.
+    return `https://${PUBLIC_APP_HOST}`;
+  }
+
+  const hostLooksInternal =
+    host.startsWith("127.") || host.includes("localhost") || !host.includes(".");
   const proto = protoHeader || (hostLooksInternal ? "http" : "https");
   return `${proto}://${host}`;
 }
 
-export function redirectTo(request: NextRequest, path: string) {
-  return NextResponse.redirect(new URL(path, publicOrigin(request)), 303);
+/**
+ * 303 redirect that stays on the same browser origin.
+ *
+ * Critical for login/signup behind the apps proxy: Set-Cookie is bound to the
+ * host the browser POSTed to. Absolute Location to a different host/scheme
+ * (or a pinned public URL while the cookie landed on an internal Host) drops
+ * the new session and looks like "login did nothing". Relative Location keeps
+ * the browser on the same host the cookie was set for.
+ */
+export function redirectTo(_request: NextRequest, targetPath: string) {
+  const path = targetPath.startsWith("/") ? targetPath : `/${targetPath}`;
+  return new NextResponse(null, {
+    status: 303,
+    headers: { Location: path },
+  });
+}
+
+/**
+ * Whether Set-Cookie should use Secure. Prefer the browser-facing proto so
+ * local HTTP previews with CURSOR_APP_ID still store cookies.
+ */
+export function cookieSecureForRequest(request: NextRequest): boolean {
+  if (process.env.COOKIE_SECURE === "true") return true;
+  const proto =
+    request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim() ||
+    request.nextUrl.protocol.replace(":", "");
+  if (proto === "https") return true;
+  if (proto === "http") return false;
+  return Boolean(process.env.CURSOR_APP_ID);
 }
 
 /**
