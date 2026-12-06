@@ -104,6 +104,13 @@ export async function destroySession() {
 
 export async function getSessionUser() {
   try {
+    const { ensureDbSchema } = await import("@/lib/ensure-schema");
+    const schema = await ensureDbSchema();
+    if (!schema.ok) {
+      console.error("[auth] schema not ready", schema.reason);
+      return null;
+    }
+
     const jar = await cookies();
     const token = jar.get(SESSION_COOKIE)?.value;
     if (!token) return null;

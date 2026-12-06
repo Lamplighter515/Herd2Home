@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "crypto";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { ensureDbSchema } from "@/lib/ensure-schema";
 import { hashPassword } from "@/lib/auth";
 import { takeRateLimit } from "@/lib/rate-limit";
 import { slugify } from "@/lib/slug";
@@ -222,6 +223,20 @@ export async function registerFarmAccount(
   }
 
   try {
+    // Every hosted instance / cold /tmp must apply schema before first query.
+    const schema = await ensureDbSchema();
+    if (!schema.ok) {
+      console.error("[registerFarmAccount] schema ensure failed", schema.reason, schema.via);
+      recordRequestError({
+        message: `[signup] ${schema.reason}`,
+        path: "/api/auth/signup",
+        method: "POST",
+        routePath: "/api/auth/signup",
+        routeType: "action",
+      });
+      return { ok: false, error: "schema", reason: schema.reason };
+    }
+
     const farmCount = await prisma.farm.count();
     if (farmCount >= MAX_FARMS_TOTAL) {
       return { ok: false, error: "full", reason: "farm_cap" };

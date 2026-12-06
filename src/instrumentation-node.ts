@@ -34,6 +34,7 @@ export function ensureHostedPilotSeed() {
       result.status,
       result.error,
     );
+    // Request paths still call ensureDbSchema() lazily — do not throw here.
     return;
   }
   console.log("[instrumentation] ensure-pilot-seed ok");
