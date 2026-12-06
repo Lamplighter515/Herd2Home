@@ -4,17 +4,6 @@ import type { NextRequest } from "next/server";
 /** Exact public host for this published app — never sibling Cursor apps. */
 export const PUBLIC_APP_HOST = "herd-2-home.apps.grok.bot";
 
-const LOCAL_DEV_HOSTS = new Set([
-  "localhost:3000",
-  "localhost:3010",
-  "localhost:3011",
-  "localhost:3020",
-  "127.0.0.1:3000",
-  "127.0.0.1:3010",
-  "127.0.0.1:3011",
-  "127.0.0.1:3020",
-]);
-
 function hostOnly(value: string | null): string | null {
   if (!value) return null;
   try {
@@ -25,11 +14,16 @@ function hostOnly(value: string | null): string | null {
   return value.split(",")[0]?.trim().toLowerCase() || null;
 }
 
-/** Browser Origin/Referer must be this app only (exact host or local dev). */
+function isLoopbackHost(host: string): boolean {
+  const bare = host.split(":")[0] ?? host;
+  return bare === "localhost" || bare === "127.0.0.1" || bare === "[::1]" || bare === "::1";
+}
+
+/** Browser Origin/Referer must be this app only (exact host or local loopback). */
 export function isAllowedAppHost(host: string | null): boolean {
   if (!host) return false;
   if (host === PUBLIC_APP_HOST) return true;
-  if (LOCAL_DEV_HOSTS.has(host)) return true;
+  if (isLoopbackHost(host)) return true;
   return false;
 }
 
@@ -43,11 +37,11 @@ export function publicOrigin(request: NextRequest): string {
   const host = forwarded || hostHeader || "localhost:3000";
   const protoHeader = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
 
-  if (host === PUBLIC_APP_HOST || (forwarded === PUBLIC_APP_HOST)) {
+  if (host === PUBLIC_APP_HOST || forwarded === PUBLIC_APP_HOST) {
     return `https://${PUBLIC_APP_HOST}`;
   }
 
-  if (LOCAL_DEV_HOSTS.has(host)) {
+  if (isLoopbackHost(host)) {
     const proto = protoHeader === "https" ? "https" : "http";
     return `${proto}://${host}`;
   }
@@ -68,29 +62,82 @@ export function publicOrigin(request: NextRequest): string {
   return `${proto}://${host}`;
 }
 
+function escapeHtmlAttr(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+/**
+ * Browser origin for post-auth redirects. Prefer Origin/Referer (what the
+ * browser actually used) over x-forwarded-host: Next may rewrite a relative
+ * Location against the forwarded public host, sending the user to the live
+ * private app gate instead of finishing login on the current host.
+ */
+function browserOrigin(request: NextRequest): string | null {
+  const origin = request.headers.get("origin");
+  if (origin && /^https?:\/\//i.test(origin)) {
+    try {
+      return new URL(origin).origin;
+    } catch {
+      // ignore
+    }
+  }
+  const referer = request.headers.get("referer");
+  if (referer) {
+    try {
+      return new URL(referer).origin;
+    } catch {
+      // ignore
+    }
+  }
+  return null;
+}
+
 /**
  * 303 redirect that stays on the same browser origin.
  *
- * Critical for login/signup behind the apps proxy: Set-Cookie is bound to the
- * host the browser POSTed to. Absolute Location to a different host/scheme
- * (or a pinned public URL while the cookie landed on an internal Host) drops
- * the new session and looks like "login did nothing". Relative Location keeps
- * the browser on the same host the cookie was set for.
+ * Location is absolutized from the browser Origin/Referer when present so a
+ * reverse proxy's x-forwarded-host cannot yank the navigation to a different
+ * host (which drops the new session cookie and looks like "login did nothing").
+ * HTML meta refresh is a fallback if Location is mishandled.
  */
-export function redirectTo(_request: NextRequest, targetPath: string) {
+export function redirectTo(request: NextRequest, targetPath: string) {
   const path = targetPath.startsWith("/") ? targetPath : `/${targetPath}`;
-  return new NextResponse(null, {
+  const origin = browserOrigin(request);
+  const location = origin ? new URL(path, origin).toString() : path;
+  const safe = escapeHtmlAttr(location);
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=${safe}"><title>Redirecting…</title></head><body><p><a href="${safe}">Continue</a></p></body></html>`;
+  return new NextResponse(html, {
     status: 303,
-    headers: { Location: path },
+    headers: {
+      Location: location,
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-store",
+    },
   });
 }
 
 /**
- * Whether Set-Cookie should use Secure. Prefer the browser-facing proto so
- * local HTTP previews with CURSOR_APP_ID still store cookies.
+ * Whether Set-Cookie should use Secure.
+ * Prefer the browser's Origin/Referer scheme — a proxy that claims https while
+ * the browser is on http will reject Secure cookies and login looks stuck.
  */
 export function cookieSecureForRequest(request: NextRequest): boolean {
+  // Force-on only. Never force-off via env — a baked COOKIE_SECURE=false would
+  // weaken the live HTTPS app. Browser Origin/Referer decide HTTP vs HTTPS.
   if (process.env.COOKIE_SECURE === "true") return true;
+
+  const origin = request.headers.get("origin") || "";
+  if (origin.startsWith("http://")) return false;
+  if (origin.startsWith("https://")) return true;
+
+  const referer = request.headers.get("referer") || "";
+  if (referer.startsWith("http://")) return false;
+  if (referer.startsWith("https://")) return true;
+
   const proto =
     request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim() ||
     request.nextUrl.protocol.replace(":", "");
@@ -101,22 +148,32 @@ export function cookieSecureForRequest(request: NextRequest): boolean {
 
 /**
  * Reject cross-site credential POSTs. Origin/Referer must match THIS app's
- * exact host (or local dev). Sibling *.apps.grok.bot apps are not trusted.
- * Missing both is allowed for locked-down clients; SameSite cookies still help.
+ * exact host, the forwarded public host, or local loopback. Sibling
+ * *.apps.grok.bot apps are not trusted. Missing both is allowed for
+ * locked-down clients; SameSite cookies still help.
  */
 export function assertSameAppPost(request: NextRequest): { ok: true } | { ok: false; reason: string } {
   const originHost = hostOnly(request.headers.get("origin"));
   const refererHost = hostOnly(request.headers.get("referer"));
+  const forwardedHost = hostOnly(request.headers.get("x-forwarded-host"));
+
+  const allowed = (host: string | null) => {
+    if (!host) return false;
+    if (isAllowedAppHost(host)) return true;
+    // Browser host matches what the apps proxy says it is.
+    if (forwardedHost && host === forwardedHost) return true;
+    return false;
+  };
 
   if (originHost) {
-    if (!isAllowedAppHost(originHost)) {
+    if (!allowed(originHost)) {
       return { ok: false, reason: "origin_not_allowed" };
     }
     return { ok: true };
   }
 
   if (refererHost) {
-    if (!isAllowedAppHost(refererHost)) {
+    if (!allowed(refererHost)) {
       return { ok: false, reason: "referer_not_allowed" };
     }
     return { ok: true };
