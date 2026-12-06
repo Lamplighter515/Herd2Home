@@ -214,6 +214,27 @@ try {
     console.log("[ensure-pilot-seed] database already has farms — skipping seed");
     recordBootStep("seed:runtime", true, "skipped; farms already present");
   }
+  // Prove User/Farm writes work — signup fails hard if this cannot run.
+  try {
+    const probeSlug = `boot-write-probe-${Date.now().toString(36)}`;
+    const farm = await prisma.farm.create({
+      data: {
+        name: "Boot Write Probe",
+        slug: probeSlug,
+        city: "Probe",
+        county: "Probe",
+        state: "IN",
+        tagline: "probe",
+        about: "probe",
+      },
+    });
+    await prisma.farm.delete({ where: { id: farm.id } });
+    recordBootStep("probe:farm-write", true, "ok");
+  } catch (probeErr) {
+    console.error("[ensure-pilot-seed] farm write probe failed", probeErr);
+    recordBootStep("probe:farm-write", false, probeErr);
+  }
+
   writeBootStatus({
     phase: "ensure-pilot-seed:done",
     ok: true,

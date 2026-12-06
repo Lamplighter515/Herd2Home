@@ -19,7 +19,7 @@ export type RegisterFarmInput = {
 
 export type RegisterFarmResult =
   | { ok: true; userId: string; farmId: string }
-  | { ok: false; error: string; code?: string };
+  | { ok: false; error: string; code?: string; reason?: string };
 
 function clientKey(ip: string): string {
   return createHash("sha256").update(ip || "unknown").digest("hex").slice(0, 32);
@@ -35,7 +35,9 @@ function isRetryableLock(err: unknown): boolean {
     message.includes("database is locked") ||
     message.includes("SQLITE_BUSY") ||
     message.includes("P1008") ||
-    message.includes("P2024")
+    message.includes("P2024") ||
+    message.includes("Interactive transactions") ||
+    message.includes("Transaction API error")
   );
 }
 
@@ -46,6 +48,20 @@ function prismaCode(err: unknown): string | undefined {
   const message = err instanceof Error ? err.message : String(err);
   const match = message.match(/\bP\d{4}\b/);
   return match?.[0];
+}
+
+function failureReason(err: unknown): string {
+  const message = err instanceof Error ? err.message : String(err);
+  if (message.includes("Interactive transactions") || message.includes("Transaction API")) {
+    return "tx_unsupported";
+  }
+  if (isRetryableLock(err)) return "db_locked";
+  if (message.includes("does not exist") || prismaCode(err) === "P2021") return "missing_table";
+  if (message.includes("Unique constraint") || prismaCode(err) === "P2002") return "unique";
+  if (message.includes("Foreign key") || prismaCode(err) === "P2003") return "fk";
+  if (message.includes("Unable to open") || message.includes("P1001")) return "db_open";
+  if (message.includes("query engine") || message.includes("Prisma Client")) return "prisma_engine";
+  return "create_failed";
 }
 
 async function uniqueFarmSlug(farmName: string): Promise<string> {
@@ -62,6 +78,9 @@ async function uniqueFarmSlug(farmName: string): Promise<string> {
   return `${base}-${randomBytes(4).toString("hex")}`;
 }
 
+/**
+ * Sequential creates — no interactive $transaction (unreliable on some hosted SQLite setups).
+ */
 async function createFarmOwner(params: {
   name: string;
   email: string;
@@ -72,38 +91,47 @@ async function createFarmOwner(params: {
   county: string;
   state: string;
 }) {
-  // Nested create is one Prisma write graph — fewer lock windows than multi-step TX.
-  const user = await prisma.user.create({
+  const farm = await prisma.farm.create({
     data: {
-      email: params.email,
-      name: params.name,
-      passwordHash: params.passwordHash,
-      memberships: {
-        create: {
-          role: "owner",
-          farm: {
-            create: {
-              name: params.farmName,
-              slug: params.slug,
-              city: params.city,
-              county: params.county,
-              state: params.state,
-              tagline: "New farm on Herd 2 Home",
-              about:
-                "Farm profile created at signup. Edit details anytime from the operator portal.",
-            },
-          },
-        },
-      },
+      name: params.farmName,
+      slug: params.slug,
+      city: params.city,
+      county: params.county,
+      state: params.state,
+      tagline: "New farm on Herd 2 Home",
+      about: "Farm profile created at signup. Edit details anytime from the operator portal.",
     },
-    include: { memberships: true },
   });
 
-  const farmId = user.memberships[0]?.farmId;
-  if (!farmId) {
-    throw new Error("membership missing after create");
+  let user;
+  try {
+    user = await prisma.user.create({
+      data: {
+        email: params.email,
+        name: params.name,
+        passwordHash: params.passwordHash,
+      },
+    });
+  } catch (err) {
+    await prisma.farm.delete({ where: { id: farm.id } }).catch(() => undefined);
+    throw err;
   }
-  return { userId: user.id, farmId };
+
+  try {
+    await prisma.farmMembership.create({
+      data: {
+        userId: user.id,
+        farmId: farm.id,
+        role: "owner",
+      },
+    });
+  } catch (err) {
+    await prisma.user.delete({ where: { id: user.id } }).catch(() => undefined);
+    await prisma.farm.delete({ where: { id: farm.id } }).catch(() => undefined);
+    throw err;
+  }
+
+  return { userId: user.id, farmId: farm.id };
 }
 
 /**
@@ -121,22 +149,22 @@ export async function registerFarmAccount(
   const state = input.state.trim().toUpperCase().slice(0, 2) || "IN";
 
   const ipLimit = takeRateLimit(`signup:ip:${clientKey(input.clientIp)}`, {
-    limit: 20,
+    limit: 30,
     windowMs: 60 * 60 * 1000,
   });
-  if (!ipLimit.ok) return { ok: false, error: "rate" };
+  if (!ipLimit.ok) return { ok: false, error: "rate", reason: "rate_limited" };
 
   if (!name || !email || !password || !farmName || !city || !county) {
-    return { ok: false, error: "missing" };
+    return { ok: false, error: "missing", reason: "missing_fields" };
   }
   if (!email.includes("@") || email.length > 190) {
-    return { ok: false, error: "email" };
+    return { ok: false, error: "email", reason: "bad_email" };
   }
   if (password.length < 10) {
-    return { ok: false, error: "password" };
+    return { ok: false, error: "password", reason: "short_password" };
   }
   if (name.length > 120 || farmName.length > 120 || city.length > 80 || county.length > 80) {
-    return { ok: false, error: "missing" };
+    return { ok: false, error: "missing", reason: "field_too_long" };
   }
 
   try {
@@ -144,7 +172,7 @@ export async function registerFarmAccount(
       where: { email },
       select: { id: true },
     });
-    if (existing) return { ok: false, error: "exists" };
+    if (existing) return { ok: false, error: "exists", reason: "email_taken" };
 
     const slug = await uniqueFarmSlug(farmName);
     const passwordHash = hashPassword(password);
@@ -176,24 +204,25 @@ export async function registerFarmAccount(
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     const code = prismaCode(err);
-    console.error("[registerFarmAccount] failed", code ?? "", message.slice(0, 400));
+    const reason = failureReason(err);
+    console.error("[registerFarmAccount]", reason, code ?? "", message.slice(0, 400));
     recordRequestError({
-      message: `[signup] ${code ?? "unknown"} ${message}`,
+      message: `[signup] ${reason} ${code ?? ""} ${message}`,
       path: "/api/auth/signup",
       method: "POST",
       routePath: "/api/auth/signup",
       routeType: "action",
     });
 
-    if (message.includes("Unique constraint") || code === "P2002") {
-      return { ok: false, error: "exists", code };
+    if (reason === "unique" || code === "P2002") {
+      return { ok: false, error: "exists", code, reason };
     }
-    if (code === "P2021" || message.includes("does not exist")) {
-      return { ok: false, error: "schema", code };
+    if (reason === "missing_table") {
+      return { ok: false, error: "schema", code, reason };
     }
-    if (isRetryableLock(err)) {
-      return { ok: false, error: "busy", code };
+    if (reason === "db_locked") {
+      return { ok: false, error: "busy", code, reason };
     }
-    return { ok: false, error: "server", code };
+    return { ok: false, error: "server", code, reason };
   }
 }
