@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import type { CostAllocationMethod, CostCategory } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { requireFarmContext } from "@/lib/auth";
+import { requireHerdManager } from "@/lib/auth";
 import { parseOptionalDate } from "@/lib/herd";
 import {
   allocateCost,
@@ -24,7 +24,7 @@ function revalidateCosts(animalIds: string[] = []) {
 }
 
 export async function createCostEntryAction(formData: FormData) {
-  const { farm } = await requireFarmContext();
+  const { farm } = await requireHerdManager("/herd/costs?error=forbidden");
 
   const category = String(formData.get("category") ?? "FEED") as CostCategory;
   const amountCents = dollarsToCents(String(formData.get("amount") ?? ""));
@@ -130,7 +130,7 @@ export async function createCostEntryAction(formData: FormData) {
 }
 
 export async function deleteCostEntryAction(formData: FormData) {
-  const { farm } = await requireFarmContext();
+  const { farm } = await requireHerdManager("/herd/costs?error=forbidden");
   const id = String(formData.get("id") ?? "");
   const entry = await prisma.costEntry.findFirst({
     where: { id, farmId: farm.id },

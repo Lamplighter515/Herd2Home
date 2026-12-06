@@ -12,6 +12,7 @@ import {
   formatMoney,
 } from "@/lib/labels";
 import type { CostAllocationMethod } from "@prisma/client";
+import { canManageHerd } from "@/lib/roles";
 
 export default async function HerdCostsPage({
   searchParams,
@@ -23,7 +24,8 @@ export default async function HerdCostsPage({
     error?: string;
   }>;
 }) {
-  const { farm } = await requireFarmContext();
+  const { farm, role } = await requireFarmContext();
+  const canEditCosts = canManageHerd(role);
   const params = await searchParams;
   const filterLot = params.lot ?? "";
 
@@ -340,12 +342,14 @@ export default async function HerdCostsPage({
                       ) : null}
                     </td>
                     <td>
-                      <form action={deleteCostEntryAction}>
-                        <input type="hidden" name="id" value={e.id} />
-                        <button type="submit" className="text-xs font-semibold text-red-700">
-                          Delete
-                        </button>
-                      </form>
+                      {canEditCosts ? (
+                        <form action={deleteCostEntryAction}>
+                          <input type="hidden" name="id" value={e.id} />
+                          <button type="submit" className="text-xs font-semibold text-red-700">
+                            Delete
+                          </button>
+                        </form>
+                      ) : null}
                     </td>
                   </tr>
                 ))

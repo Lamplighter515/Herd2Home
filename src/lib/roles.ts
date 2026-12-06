@@ -21,6 +21,11 @@ export function canManageTeam(role: FarmRole): boolean {
   return role === "owner" || role === "manager";
 }
 
+/** Owners/managers may mutate herd & costs; workers are read-only there. */
+export function canManageHerd(role: FarmRole): boolean {
+  return role === "owner" || role === "manager";
+}
+
 export function canAssignRole(actor: FarmRole, target: FarmRole): boolean {
   if (actor === "owner") return true;
   if (actor === "manager") return target === "worker";

@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { createHash, randomBytes } from "crypto";
 import { compareSync, hashSync } from "bcryptjs";
 import { prisma } from "@/lib/prisma";
-import { normalizeFarmRole } from "@/lib/roles";
+import { canManageHerd, normalizeFarmRole } from "@/lib/roles";
 
 const SESSION_COOKIE = "h2h_session";
 const SESSION_DAYS = 14;
@@ -185,6 +185,15 @@ export async function requireFarmContext() {
     membership,
     role,
   };
+}
+
+/** Owner/manager only — workers cannot mutate herd or cost data. */
+export async function requireHerdManager(redirectTo = "/herd?error=forbidden") {
+  const ctx = await requireFarmContext();
+  if (!canManageHerd(ctx.role)) {
+    redirect(redirectTo);
+  }
+  return ctx;
 }
 
 export function verifyPassword(password: string, passwordHash: string) {

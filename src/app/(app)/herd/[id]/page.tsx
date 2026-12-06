@@ -43,6 +43,7 @@ import {
   normalizeStatus,
 } from "@/lib/herd";
 import { centsToDollarInput } from "@/lib/costs";
+import { canManageHerd } from "@/lib/roles";
 
 const TABS = [
   { id: "timeline", label: "Timeline" },
@@ -64,7 +65,8 @@ export default async function AnimalDetailPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ tab?: string; error?: string }>;
 }) {
-  const { farm } = await requireFarmContext();
+  const { farm, role } = await requireFarmContext();
+  const canEditHerd = canManageHerd(role);
   const { id } = await params;
   const sp = await searchParams;
   const tab = (TABS.some((t) => t.id === sp.tab) ? sp.tab : "timeline") as TabId;
@@ -422,12 +424,14 @@ export default async function AnimalDetailPage({
               </button>
             </div>
           </form>
-          <form action={deleteAnimalAction} className="mt-6 border-t border-[var(--line)] pt-4">
-            <input type="hidden" name="id" value={animal.id} />
-            <button type="submit" className="text-sm font-semibold text-red-700">
-              Delete animal
-            </button>
-          </form>
+          {canEditHerd ? (
+            <form action={deleteAnimalAction} className="mt-6 border-t border-[var(--line)] pt-4">
+              <input type="hidden" name="id" value={animal.id} />
+              <button type="submit" className="text-sm font-semibold text-red-700">
+                Delete animal
+              </button>
+            </form>
+          ) : null}
         </div>
       ) : null}
 

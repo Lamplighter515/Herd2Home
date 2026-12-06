@@ -72,6 +72,7 @@ export async function signupAction(formData: FormData) {
     city: String(formData.get("city") ?? ""),
     county: String(formData.get("county") ?? ""),
     state: String(formData.get("state") ?? "IN"),
+    inviteCode: String(formData.get("inviteCode") ?? ""),
     clientIp: fwd || h.get("x-real-ip") || "unknown",
   });
 

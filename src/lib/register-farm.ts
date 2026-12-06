@@ -15,7 +15,32 @@ export type RegisterFarmInput = {
   county: string;
   state: string;
   clientIp: string;
+  inviteCode?: string;
 };
+
+/** Soft caps for hosted SQLite multi-tenant growth. */
+const SIGNUP_IP_HOUR_LIMIT = 5;
+const SIGNUP_IP_DAY_LIMIT = 10;
+const SIGNUP_GLOBAL_HOUR_LIMIT = 20;
+const MAX_FARMS_TOTAL = 100;
+
+export function signupInviteConfigured(): boolean {
+  return Boolean(process.env.SIGNUP_INVITE_CODE?.trim());
+}
+
+function inviteCodeOk(provided: string | undefined): boolean {
+  const expected = process.env.SIGNUP_INVITE_CODE?.trim();
+  if (!expected) return true; // optional — open when unset
+  const got = (provided ?? "").trim();
+  if (!got || got.length > 200) return false;
+  // Constant-time-ish compare for equal-length strings.
+  if (got.length !== expected.length) return false;
+  let diff = 0;
+  for (let i = 0; i < expected.length; i++) {
+    diff |= got.charCodeAt(i) ^ expected.charCodeAt(i);
+  }
+  return diff === 0;
+}
 
 export type RegisterFarmResult =
   | { ok: true; userId: string; farmId: string }
@@ -160,11 +185,28 @@ export async function registerFarmAccount(
   const county = input.county.trim();
   const state = input.state.trim().toUpperCase().slice(0, 2) || "IN";
 
-  const ipLimit = takeRateLimit(`signup:ip:${clientKey(input.clientIp)}`, {
-    limit: 30,
+  const ipKey = clientKey(input.clientIp);
+  const ipHour = takeRateLimit(`signup:ip:hour:${ipKey}`, {
+    limit: SIGNUP_IP_HOUR_LIMIT,
     windowMs: 60 * 60 * 1000,
   });
-  if (!ipLimit.ok) return { ok: false, error: "rate", reason: "rate_limited" };
+  if (!ipHour.ok) return { ok: false, error: "rate", reason: "rate_limited_ip_hour" };
+
+  const ipDay = takeRateLimit(`signup:ip:day:${ipKey}`, {
+    limit: SIGNUP_IP_DAY_LIMIT,
+    windowMs: 24 * 60 * 60 * 1000,
+  });
+  if (!ipDay.ok) return { ok: false, error: "rate", reason: "rate_limited_ip_day" };
+
+  const globalHour = takeRateLimit("signup:global:hour", {
+    limit: SIGNUP_GLOBAL_HOUR_LIMIT,
+    windowMs: 60 * 60 * 1000,
+  });
+  if (!globalHour.ok) return { ok: false, error: "rate", reason: "rate_limited_global" };
+
+  if (!inviteCodeOk(input.inviteCode)) {
+    return { ok: false, error: "invite", reason: "bad_invite" };
+  }
 
   if (!name || !email || !password || !farmName || !city || !county) {
     return { ok: false, error: "missing", reason: "missing_fields" };
@@ -180,6 +222,11 @@ export async function registerFarmAccount(
   }
 
   try {
+    const farmCount = await prisma.farm.count();
+    if (farmCount >= MAX_FARMS_TOTAL) {
+      return { ok: false, error: "full", reason: "farm_cap" };
+    }
+
     const existing = await prisma.user.findUnique({
       where: { email },
       select: { id: true },
