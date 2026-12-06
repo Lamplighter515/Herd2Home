@@ -135,8 +135,8 @@ assert(sessionCookie, "missing h2h_session Set-Cookie");
 assert(/Path=\//i.test(sessionCookie), "session cookie Path=/");
 assert(/HttpOnly/i.test(sessionCookie), "session cookie HttpOnly");
 assert(/SameSite=Lax/i.test(sessionCookie) || /SameSite=lax/i.test(sessionCookie), "SameSite=Lax");
-// Behind https forwarded proto → Secure
-assert(/Secure/i.test(sessionCookie), "Secure cookie for https forwarded proto");
+// HTTPS Origin / forwarded proto → Secure (unless Origin is http)
+assert(/Secure/i.test(sessionCookie), "Secure cookie for https Origin");
 
 const cookieHeader = setCookie.map((c) => c.split(";")[0]).join("; ");
 const dashRes = await fetch(`${base}/dashboard`, {

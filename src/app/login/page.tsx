@@ -1,6 +1,25 @@
 import { redirect } from "next/navigation";
 import { getSessionUser } from "@/lib/auth";
 
+const ERRORS: Record<string, { text: string; signupHint?: boolean }> = {
+  rate: {
+    text: "Too many sign-in attempts. Wait a few minutes and try again.",
+  },
+  missing: {
+    text: "No account found for that email. Sign up to create one — accounts reset when the hosted instance restarts.",
+    signupHint: true,
+  },
+  schema: {
+    text: "The farm database is still starting. Wait a few seconds and try again.",
+  },
+  origin: {
+    text: "Sign-in was blocked by a security check. Open this app directly (not an embedded preview) and try again.",
+  },
+  "1": {
+    text: "Invalid email or password.",
+  },
+};
+
 export default async function LoginPage({
   searchParams,
 }: {
@@ -9,6 +28,7 @@ export default async function LoginPage({
   const user = await getSessionUser();
   if (user) redirect("/dashboard");
   const params = await searchParams;
+  const error = params.error ? ERRORS[params.error] ?? ERRORS["1"] : null;
 
   return (
     <div className="flex min-h-screen items-center justify-center px-4 py-10">
@@ -19,7 +39,13 @@ export default async function LoginPage({
           pickup.
         </p>
 
-        <form action="/api/auth/login" method="post" className="mt-8 flex flex-col gap-4">
+        {/* Classic HTML POST — do not use a Server Action here; the apps proxy breaks Action CSRF. */}
+        <form
+          action="/api/auth/login"
+          method="post"
+          acceptCharset="utf-8"
+          className="mt-8 flex flex-col gap-4"
+        >
           <div className="field">
             <label htmlFor="email">Email</label>
             <input id="email" name="email" type="email" required autoComplete="username" />
@@ -34,12 +60,15 @@ export default async function LoginPage({
               autoComplete="current-password"
             />
           </div>
-          {params.error === "rate" ? (
-            <p className="text-sm font-semibold text-red-700">
-              Too many sign-in attempts. Wait a few minutes and try again.
+          {error ? (
+            <p className="text-sm font-semibold text-red-700" role="alert">
+              {error.text}{" "}
+              {error.signupHint ? (
+                <a href="/signup" className="underline">
+                  Create an account
+                </a>
+              ) : null}
             </p>
-          ) : params.error ? (
-            <p className="text-sm font-semibold text-red-700">Invalid email or password.</p>
           ) : null}
           <button type="submit" className="btn w-full">
             Sign in

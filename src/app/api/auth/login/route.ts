@@ -33,7 +33,7 @@ export async function POST(request: NextRequest) {
       path: "/api/auth/login",
       method: "POST",
     });
-    return redirectTo(request, "/login?error=1");
+    return redirectTo(request, "/login?error=origin");
   }
 
   const parsed = await readFormFields(request);
@@ -74,7 +74,7 @@ export async function POST(request: NextRequest) {
         path: "/api/auth/login",
         method: "POST",
       });
-      return redirectTo(request, `/login?error=1`);
+      return redirectTo(request, `/login?error=schema`);
     }
 
     const user = await prisma.user.findUnique({
@@ -82,7 +82,12 @@ export async function POST(request: NextRequest) {
       include: { memberships: { orderBy: { farm: { name: "asc" } } } },
     });
 
-    if (!user || !verifyPassword(password, user.passwordHash)) {
+    if (!user) {
+      // Fresh /tmp instances wipe accounts — make that obvious instead of a silent bounce.
+      return redirectTo(request, "/login?error=missing");
+    }
+
+    if (!verifyPassword(password, user.passwordHash)) {
       return redirectTo(request, "/login?error=1");
     }
 

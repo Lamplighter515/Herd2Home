@@ -14,6 +14,7 @@
     "test:empty-tmp-signup": "node --experimental-sqlite ./scripts/test-empty-tmp-signup.mjs",
     "test:lazy-schema-signup": "node --experimental-sqlite ./scripts/test-lazy-schema-signup.mjs",
     "test:proxy-login-redirect": "node --experimental-sqlite ./scripts/test-proxy-login-redirect.mjs",
+    "test:playwright-proxy-auth": "node --experimental-sqlite ./scripts/test-playwright-proxy-auth.mjs",
     "postinstall": "prisma generate"
   },
   "dependencies": {
@@ -33,6 +34,7 @@
     "@types/react-dom": "^19",
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
+    "playwright": "1.49.1",
     "tailwindcss": "4.3.3",
     "typescript": "^5"
   },
