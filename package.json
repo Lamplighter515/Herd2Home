@@ -12,6 +12,7 @@
     "db:seed": "tsx prisma/seed.ts",
     "db:studio": "prisma studio",
     "test:empty-tmp-signup": "node --experimental-sqlite ./scripts/test-empty-tmp-signup.mjs",
+    "test:lazy-schema-signup": "node --experimental-sqlite ./scripts/test-lazy-schema-signup.mjs",
     "postinstall": "prisma generate"
   },
   "dependencies": {

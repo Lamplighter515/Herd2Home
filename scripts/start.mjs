@@ -93,9 +93,15 @@ writeBootStatus({
 });
 console.log(`[start] spawning next start --hostname 0.0.0.0 --port ${port}`);
 
+// Next workers also lazy-ensure schema via node:sqlite — keep the flag on.
+const nextEnv = {
+  ...process.env,
+  NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --experimental-sqlite`.trim(),
+};
+
 const child = spawn(process.execPath, [nextCli, "start", "--hostname", "0.0.0.0", "--port", port], {
   stdio: "inherit",
-  env: process.env,
+  env: nextEnv,
   cwd: projectRoot,
 });
 

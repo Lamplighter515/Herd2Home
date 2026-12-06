@@ -101,6 +101,12 @@ export async function getFarmBySlug(slug: string) {
 
 export async function listShopFarms() {
   try {
+    const { ensureDbSchema } = await import("@/lib/ensure-schema");
+    const schema = await ensureDbSchema();
+    if (!schema.ok) {
+      console.error("[shop] schema not ready", schema.reason);
+      return [];
+    }
     const farms = await prisma.farm.findMany({
       orderBy: { name: "asc" },
       include: {
