@@ -15,17 +15,23 @@ writeBootStatus({
 });
 recordBootStep("start:entered", true, `node ${process.version}`);
 
-if (process.env.CURSOR_APP_ID || process.env.NODE_ENV === "production") {
-  // Plain path only — must match ensure-pilot-seed / Prisma client.
-  process.env.DATABASE_URL = "file:/tmp/herd2home.db";
-} else if (!process.env.DATABASE_URL?.trim()) {
-  process.env.DATABASE_URL = "file:./dev.db";
+const databaseUrl = process.env.DATABASE_URL?.trim() ?? "";
+if (!databaseUrl) {
+  console.error(
+    "[start] DATABASE_URL unset — hosted Cursor apps need cursor-app.json database:postgres so the platform injects it",
+  );
+  recordBootStep("start:database-url", false, "unset");
+} else if (databaseUrl.startsWith("file:")) {
+  console.error("[start] refusing file: DATABASE_URL — Postgres required");
+  recordBootStep("start:database-url", false, "file: refused");
+  // Clear so ensure fails soft rather than opening SQLite.
+  delete process.env.DATABASE_URL;
+} else {
+  recordBootStep("start:database-url", true, envFlags().databaseUrlKind);
 }
-recordBootStep("start:database-url", true, envFlags().databaseUrlKind);
 
 const ensureEnv = {
   ...process.env,
-  NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --experimental-sqlite`.trim(),
   // start.mjs is the primary ensure — wait for the lock rather than skip.
   H2H_ENSURE_IF_LOCKED: "wait",
 };
@@ -67,7 +73,6 @@ if (!readyOk) {
   );
 }
 
-// Invoke Next via node entrypoint — avoid pnpm shell shims that need `node` on PATH.
 const nextCli = path.join(projectRoot, "node_modules", "next", "dist", "bin", "next");
 const port = process.env.PORT?.trim() || "3000";
 const nextBuildId = path.join(projectRoot, ".next", "BUILD_ID");
@@ -93,15 +98,9 @@ writeBootStatus({
 });
 console.log(`[start] spawning next start --hostname 0.0.0.0 --port ${port}`);
 
-// Next workers also lazy-ensure schema via node:sqlite — keep the flag on.
-const nextEnv = {
-  ...process.env,
-  NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --experimental-sqlite`.trim(),
-};
-
 const child = spawn(process.execPath, [nextCli, "start", "--hostname", "0.0.0.0", "--port", port], {
   stdio: "inherit",
-  env: nextEnv,
+  env: process.env,
   cwd: projectRoot,
 });
 

@@ -7,12 +7,21 @@ import path from "node:path";
  *
  * Never throw — a failed ensure must not take down Next.js register()
  * or every request. Public pages degrade when the DB is not ready yet.
+ *
+ * Uses platform DATABASE_URL (Postgres). Does not rewrite to /tmp SQLite.
  */
 export function ensureHostedPilotSeed() {
-  if (process.env.CURSOR_APP_ID || process.env.NODE_ENV === "production") {
-    process.env.DATABASE_URL = "file:/tmp/herd2home.db";
-  } else if (!process.env.DATABASE_URL?.trim()) {
-    process.env.DATABASE_URL = "file:./dev.db";
+  if (!process.env.DATABASE_URL?.trim()) {
+    console.error(
+      "[instrumentation] DATABASE_URL unset — skipping ensure (public pages will degrade)",
+    );
+    return;
+  }
+  if (process.env.DATABASE_URL.trim().startsWith("file:")) {
+    console.error(
+      "[instrumentation] refusing file: DATABASE_URL — Postgres required; skipping ensure",
+    );
+    return;
   }
 
   const script = path.join(process.cwd(), "scripts/ensure-pilot-seed.mjs");
@@ -21,8 +30,6 @@ export function ensureHostedPilotSeed() {
     stdio: "inherit",
     env: {
       ...process.env,
-      // node:sqlite is experimental on some 22.x builds; keep the flag harmless elsewhere.
-      NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --experimental-sqlite`.trim(),
       // Instrumentation may race with start.mjs / sibling workers — skip if locked.
       H2H_ENSURE_IF_LOCKED: "skip",
     },

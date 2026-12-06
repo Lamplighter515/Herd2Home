@@ -26,13 +26,20 @@ function assert(cond, msg) {
   }
 }
 
-// Ensure schema + user
+// Ensure schema + user (Postgres — never /tmp SQLite)
 process.env.CURSOR_APP_ID = process.env.CURSOR_APP_ID || "proxy-login-test";
 process.env.NODE_ENV = "production";
-process.env.DATABASE_URL = "file:/tmp/herd2home.db";
+process.env.DATABASE_URL =
+  process.env.H2H_TEST_DATABASE_URL?.trim() ||
+  process.env.DATABASE_URL?.trim() ||
+  "postgresql://herd2home:herd2home@127.0.0.1:5432/herd2home_test";
+assert(
+  !process.env.DATABASE_URL.startsWith("file:"),
+  "DATABASE_URL must be Postgres",
+);
 const ensure = spawnSync(
   process.execPath,
-  ["--experimental-sqlite", path.join(projectRoot, "scripts/ensure-pilot-seed.mjs")],
+  [path.join(projectRoot, "scripts/ensure-pilot-seed.mjs")],
   { cwd: projectRoot, env: process.env, stdio: "inherit" },
 );
 assert(ensure.status === 0, "ensure-pilot-seed failed");
@@ -73,7 +80,7 @@ const child = spawn(
       PORT: port,
       CURSOR_APP_ID: "proxy-login-test",
       NODE_ENV: "production",
-      DATABASE_URL: "file:/tmp/herd2home.db",
+      DATABASE_URL: process.env.DATABASE_URL,
       PILOT_PASSWORD: "test-pilot-password-ok",
     },
     stdio: ["ignore", "pipe", "pipe"],

@@ -15,15 +15,23 @@ Checkout distinguishes **inspected retail** vs **custom-exempt live shares**, wi
 ## Stack
 
 - Next.js 16 (App Router) + TypeScript + Tailwind CSS
-- Prisma + SQLite
+- Prisma + **PostgreSQL** (hosted Cursor app database; local Postgres for development)
 - Cookie session auth for farmers; public shop needs no login
+
+## Database
+
+Hosted deploys declare Postgres via `cursor-app.json` (`"database": "postgres"`). The platform sets `DATABASE_URL` at build and runtime — never hardcode credentials or fall back to `/tmp` SQLite.
+
+Schema lives in additive `migrations/*.sql`, applied by `scripts/migrate.mjs` during `pnpm build` and again at boot (`ensure-pilot-seed`) / lazily via `ensureDbSchema()`. Sample farms seed only when the database has zero farms.
+
+Local development needs a Postgres URL in `.env` (see `.env.example`). SQLite is no longer supported.
 
 ## Setup
 
 ```bash
 pnpm install
-cp .env.example .env   # already fine for local SQLite
-pnpm db:push
+cp .env.example .env   # set DATABASE_URL to local Postgres
+pnpm db:migrate        # or: pnpm db:push
 pnpm db:seed
 pnpm dev
 ```
@@ -86,11 +94,13 @@ Ops UI: [/login](http://localhost:3000/login) → dashboard, herd, processor, fr
 | Script        | Description                |
 | --- | --- |
 | `pnpm dev`    | Start Next.js dev server   |
-| `pnpm build`  | Production build           |
+| `pnpm build`  | Production build + migrate |
 | `pnpm start`  | Run production server      |
-| `pnpm db:push`| Push Prisma schema to SQLite |
+| `pnpm db:migrate` | Apply `migrations/*.sql` |
+| `pnpm db:push`| Push Prisma schema to Postgres |
 | `pnpm db:seed`| Seed pilot data            |
 | `pnpm db:studio` | Prisma Studio           |
+| `pnpm test:persistence` | Empty boot, restart survival, signup/login |
 
 ## What’s strong vs stubbed
 

@@ -1,4 +1,5 @@
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { databaseUrlKind } from "@/lib/db-env";
 
 export const BOOT_STATUS_PATH = "/tmp/herd2home-boot-status.json";
 export const REQUEST_ERRORS_PATH = "/tmp/herd2home-request-errors.jsonl";
@@ -8,6 +9,7 @@ function safeMessage(value: unknown): string {
   return text
     .replace(/password[=:][^\s&]+/gi, "password=[redacted]")
     .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, "Bearer [redacted]")
+    .replace(/postgres(ql)?:\/\/[^\s"']+/gi, "postgres://[redacted]")
     .replace(/file:\/[^\s"']+/g, "file:[path]")
     .slice(0, 500);
 }
@@ -77,13 +79,7 @@ export function envFlags() {
     hasTwilioFrom: Boolean(process.env.TWILIO_FROM_NUMBER?.trim()),
     port: process.env.PORT?.trim() || null,
     hostnameHint: "start.mjs binds 0.0.0.0",
-    databaseUrlKind: process.env.DATABASE_URL?.startsWith("file:")
-      ? process.env.DATABASE_URL.includes("/tmp/")
-        ? "file:/tmp/..."
-        : "file:other"
-      : process.env.DATABASE_URL
-        ? "non-file"
-        : "unset",
+    databaseUrlKind: databaseUrlKind(),
     nodeVersion: process.version,
     cwd: process.cwd(),
     platform: process.platform,
@@ -91,12 +87,14 @@ export function envFlags() {
 }
 
 export async function collectLiveChecks() {
-  const dbPath = "/tmp/herd2home.db";
   const checks: Record<string, unknown> = {
-    dbFileExists: existsSync(dbPath),
+    migrationsDirExists: existsSync("migrations"),
+    initMigrationExists: existsSync("migrations/001_init.sql"),
     nextBuildIdExists: existsSync(".next/BUILD_ID"),
-    schemaSqlExists: existsSync("scripts/schema.sql"),
     startScriptExists: existsSync("scripts/start.mjs"),
+    migrateScriptExists: existsSync("scripts/migrate.mjs"),
+    cursorAppJsonExists: existsSync("cursor-app.json"),
+    databaseUrlKind: databaseUrlKind(),
   };
 
   try {
@@ -107,8 +105,9 @@ export async function collectLiveChecks() {
     const present: string[] = [];
     const missing: string[] = [];
     for (const name of required) {
-      const rows = await prisma.$queryRawUnsafe<Array<{ name: string }>>(
-        `SELECT name FROM sqlite_master WHERE type='table' AND name=?`,
+      const rows = await prisma.$queryRawUnsafe<Array<{ table_name: string }>>(
+        `select table_name from information_schema.tables
+         where table_schema = 'public' and table_name = $1`,
         name,
       );
       if (rows.length > 0) present.push(name);

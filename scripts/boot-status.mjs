@@ -13,6 +13,7 @@ function safeMessage(value) {
   return text
     .replace(/password[=:][^\s&]+/gi, "password=[redacted]")
     .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, "Bearer [redacted]")
+    .replace(/postgres(ql)?:\/\/[^\s"']+/gi, "postgres://[redacted]")
     .replace(/file:\/[^\s"']+/g, "file:[path]")
     .slice(0, 500);
 }
@@ -122,13 +123,15 @@ export function envFlags() {
     hasTwilioFrom: Boolean(process.env.TWILIO_FROM_NUMBER?.trim()),
     port: process.env.PORT?.trim() || null,
     hostnameHint: "start.mjs binds 0.0.0.0",
-    databaseUrlKind: process.env.DATABASE_URL?.startsWith("file:")
-      ? process.env.DATABASE_URL.includes("/tmp/")
-        ? "file:/tmp/..."
-        : "file:other"
-      : process.env.DATABASE_URL
-        ? "non-file"
-        : "unset",
+    databaseUrlKind: (() => {
+      const url = process.env.DATABASE_URL?.trim() ?? "";
+      if (!url) return "unset";
+      if (url.startsWith("file:")) {
+        return url.includes("/tmp/") ? "file:/tmp/..." : "file:other";
+      }
+      if (/^postgres(ql)?:\/\//i.test(url)) return "postgres";
+      return "other";
+    })(),
     nodeVersion: process.version,
     execPath: process.execPath,
     cwd: process.cwd(),

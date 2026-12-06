@@ -6,6 +6,7 @@ import { hashPassword } from "@/lib/auth";
 import { takeRateLimit } from "@/lib/rate-limit";
 import { slugify } from "@/lib/slug";
 import { recordRequestError } from "@/lib/boot-diag";
+import { databaseUrlKind } from "@/lib/db-env";
 
 export type RegisterFarmInput = {
   name: string;
@@ -19,7 +20,7 @@ export type RegisterFarmInput = {
   inviteCode?: string;
 };
 
-/** Soft caps for hosted SQLite multi-tenant growth. */
+/** Soft caps for hosted multi-tenant growth. */
 const SIGNUP_IP_HOUR_LIMIT = 5;
 const SIGNUP_IP_DAY_LIMIT = 10;
 const SIGNUP_GLOBAL_HOUR_LIMIT = 20;
@@ -223,7 +224,7 @@ export async function registerFarmAccount(
   }
 
   try {
-    // Every hosted instance / cold /tmp must apply schema before first query.
+    // Ensure migrations before first query (cold start may race boot migrate).
     const schema = await ensureDbSchema();
     if (!schema.ok) {
       console.error("[registerFarmAccount] schema ensure failed", schema.reason, schema.via);
@@ -285,7 +286,7 @@ export async function registerFarmAccount(
       "[registerFarmAccount]",
       reasonWithTable,
       code ?? "",
-      `db=${process.env.DATABASE_URL ?? "unset"}`,
+      `dbKind=${databaseUrlKind()}`,
       message.slice(0, 400),
     );
     recordRequestError({

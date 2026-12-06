@@ -4,8 +4,9 @@ generator client {
 }
 
 datasource db {
-  provider = "sqlite"
-  // Local: file:./dev.db (relative to prisma/). Hosted: file:/tmp/herd2home.db via start script.
+  provider = "postgresql"
+  // Hosted Cursor apps: platform sets DATABASE_URL when cursor-app.json declares postgres.
+  // Local: postgresql://USER:PASS@localhost:5432/herd2home (see .env.example).
   url      = env("DATABASE_URL")
 }
 

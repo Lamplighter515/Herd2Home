@@ -22,7 +22,7 @@ if (process.env.NODE_ENV !== "production") {
 
 /**
  * Lazy getter: ensure schema on this instance, then return Prisma.
- * Hosted /tmp may be empty on each cold start — never query before this.
+ * Hosted cold starts may race migrate — never query before this.
  */
 export async function getPrisma() {
   const ready = await ensureDbSchema();
