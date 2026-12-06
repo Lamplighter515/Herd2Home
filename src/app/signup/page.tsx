@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { getSessionUser } from "@/lib/auth";
+import { signupInviteConfigured } from "@/lib/register-farm";
 
 const ERRORS: Record<string, string> = {
   rate: "Too many signup attempts from this network. Try again later.",
@@ -7,6 +8,8 @@ const ERRORS: Record<string, string> = {
   email: "Enter a valid email address.",
   password: "Password must be at least 10 characters.",
   exists: "An account with that email already exists. Sign in instead.",
+  invite: "That signup invite code is not valid.",
+  full: "This pilot is at capacity for new farms. Ask the operator for access.",
   server: "Could not create your account. Try again in a moment.",
   schema: "The farm database is still starting. Wait a few seconds and try again.",
   busy: "The farm database is busy. Wait a moment and try again.",
@@ -25,6 +28,7 @@ export default async function SignupPage({
   const errorText = params.error
     ? `${ERRORS[params.error] ?? ERRORS.server}${detail ? ` (${detail})` : ""}`
     : null;
+  const needsInvite = signupInviteConfigured();
 
   return (
     <div className="flex min-h-screen items-center justify-center px-4 py-10">
@@ -55,6 +59,21 @@ export default async function SignupPage({
             />
             <p className="muted mt-1 text-xs">At least 10 characters.</p>
           </div>
+
+          {needsInvite ? (
+            <div className="field">
+              <label htmlFor="inviteCode">Invite code</label>
+              <input
+                id="inviteCode"
+                name="inviteCode"
+                type="text"
+                required
+                autoComplete="off"
+                spellCheck={false}
+              />
+              <p className="muted mt-1 text-xs">Required for this pilot.</p>
+            </div>
+          ) : null}
 
           <hr className="my-1 border-[var(--line)]" />
 

@@ -2,48 +2,109 @@
  * Ensure SQLite schema + minimal pilot sample data.
  *
  * Hosted / production:
- *   - file:/tmp/herd2home.db
- *   - Apply scripts/schema.sql via node:sqlite (no shell prisma shim)
- *   - Fall back to `node …/prisma/build/index.js db push` if needed
- *   - scripts/seed-pilot-runtime.mjs for fake farm/herd rows
- *   - Never crash after a usable schema exists
+ *   - Always file:/tmp/herd2home.db (plain path — no query-string filename traps)
+ *   - Incomplete DBs are wiped (pilot /tmp data is disposable)
+ *   - schema.sql via node:sqlite, then prisma db push for sync
+ *   - Prisma hard-check that User/Farm/FarmMembership/Session are queryable
+ *   - Refuse to continue if schema is incomplete
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import {
+  existsSync,
+  openSync,
+  readFileSync,
+  unlinkSync,
+  writeFileSync,
+  closeSync,
+} from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { envFlags, ensureTmpDir, recordBootStep, writeBootStatus } from "./boot-status.mjs";
+import {
+  envFlags,
+  ensureTmpDir,
+  recordBootStep,
+  writeBootStatus,
+} from "./boot-status.mjs";
 
 const require = createRequire(import.meta.url);
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const hostedDbPath = "/tmp/herd2home.db";
+const readyPath = "/tmp/herd2home-db-ready.json";
+const lockPath = "/tmp/herd2home-db.lock";
 const runtimeSeed = path.join(projectRoot, "scripts", "seed-pilot-runtime.mjs");
 const schemaSqlPath = path.join(projectRoot, "scripts", "schema.sql");
 const prismaJs = path.join(projectRoot, "node_modules", "prisma", "build", "index.js");
 const pilotPasswordAtBoot = process.env.PILOT_PASSWORD?.trim() || "";
 
+const REQUIRED_TABLES = ["User", "Farm", "FarmMembership", "Session"];
+
 ensureTmpDir();
 writeBootStatus({
   phase: "ensure-pilot-seed:start",
   env: envFlags(),
+  steps: [],
 });
 recordBootStep("ensure-pilot-seed:entered", true);
+
+/** Exclusive boot lock so start.mjs + instrumentation never half-apply schema together. */
+function acquireBootLock() {
+  const started = Date.now();
+  while (Date.now() - started < 30_000) {
+    try {
+      const fd = openSync(lockPath, "wx");
+      writeFileSync(fd, `${process.pid} ${new Date().toISOString()}\n`);
+      closeSync(fd);
+      return true;
+    } catch (err) {
+      const code = err && typeof err === "object" && "code" in err ? err.code : "";
+      if (code !== "EEXIST") throw err;
+      // Stale lock older than 60s → steal.
+      try {
+        const { statSync } = require("node:fs");
+        const age = Date.now() - statSync(lockPath).mtimeMs;
+        if (age > 60_000) {
+          unlinkSync(lockPath);
+          continue;
+        }
+      } catch {
+        // retry
+      }
+      spawnSync("sleep", ["0.2"], { stdio: "ignore" });
+    }
+  }
+  console.error("[ensure-pilot-seed] could not acquire boot lock", lockPath);
+  return false;
+}
+
+function releaseBootLock() {
+  try {
+    if (existsSync(lockPath)) unlinkSync(lockPath);
+  } catch {
+    // ignore
+  }
+}
+
+if (!acquireBootLock()) {
+  writeBootStatus({ phase: "ensure-pilot-seed:failed-lock", ok: false });
+  process.exit(1);
+}
+process.on("exit", releaseBootLock);
 
 function isHostedOrProduction() {
   return Boolean(process.env.CURSOR_APP_ID) || process.env.NODE_ENV === "production";
 }
 
-function withSqliteLimits(url) {
-  if (!url.startsWith("file:")) return url;
-  if (url.includes("connection_limit=")) return url;
-  return url.includes("?") ? `${url}&connection_limit=1` : `${url}?connection_limit=1`;
-}
-
+/** Plain file URL only — never put options into the path segment. */
 function resolveDatabaseUrl() {
-  if (isHostedOrProduction()) return withSqliteLimits(`file:${hostedDbPath}`);
-  if (process.env.DATABASE_URL?.trim()) return withSqliteLimits(process.env.DATABASE_URL.trim());
-  return withSqliteLimits("file:./dev.db");
+  if (isHostedOrProduction()) return `file:${hostedDbPath}`;
+  if (process.env.DATABASE_URL?.trim()) {
+    const raw = process.env.DATABASE_URL.trim();
+    // Strip accidental query options from file path for consistency.
+    if (raw.startsWith("file:")) return `file:${raw.replace(/^file:/, "").split("?")[0]}`;
+    return raw;
+  }
+  return "file:./dev.db";
 }
 
 function sqliteFileFromUrl(url) {
@@ -76,9 +137,15 @@ function runNode(script, args, { fatal = true, env = process.env } = {}) {
   return true;
 }
 
-const REQUIRED_TABLES = ["User", "Farm", "FarmMembership", "Session"];
-const REQUIRED_FARM_COLUMNS = ["tagline", "about", "slug", "city", "county", "state"];
-const REQUIRED_USER_COLUMNS = ["email", "name", "passwordHash"];
+function removeDbFiles(filePath) {
+  for (const p of [filePath, `${filePath}-wal`, `${filePath}-shm`, `${filePath}-journal`]) {
+    try {
+      if (existsSync(p)) unlinkSync(p);
+    } catch (err) {
+      console.warn("[ensure-pilot-seed] could not remove", p, err);
+    }
+  }
+}
 
 function tableColumns(db, table) {
   try {
@@ -96,17 +163,17 @@ function schemaComplete(db) {
     if (!row) return { ok: false, reason: `missing table ${table}` };
   }
   const farmCols = tableColumns(db, "Farm");
-  for (const col of REQUIRED_FARM_COLUMNS) {
+  for (const col of ["tagline", "about", "slug", "city", "county", "state"]) {
     if (!farmCols.includes(col)) return { ok: false, reason: `Farm missing ${col}` };
   }
   const userCols = tableColumns(db, "User");
-  for (const col of REQUIRED_USER_COLUMNS) {
+  for (const col of ["email", "name", "passwordHash"]) {
     if (!userCols.includes(col)) return { ok: false, reason: `User missing ${col}` };
   }
   return { ok: true, reason: "complete" };
 }
 
-function applySchemaWithNodeSqlite() {
+function applySchemaWithNodeSqlite({ forceFresh = false } = {}) {
   if (!existsSync(schemaSqlPath)) {
     console.error("[ensure-pilot-seed] missing", schemaSqlPath);
     recordBootStep("schema:node-sqlite", false, "missing schema.sql");
@@ -114,37 +181,52 @@ function applySchemaWithNodeSqlite() {
   }
   try {
     const { DatabaseSync } = require("node:sqlite");
+
+    if (!forceFresh && existsSync(dbFile)) {
+      const probe = new DatabaseSync(dbFile);
+      try {
+        probe.exec("PRAGMA foreign_keys = ON;");
+        const check = schemaComplete(probe);
+        if (check.ok) {
+          try {
+            probe.exec("PRAGMA journal_mode = DELETE;");
+          } catch {
+            // best-effort
+          }
+          console.log("[ensure-pilot-seed] schema already present in", dbFile);
+          recordBootStep("schema:node-sqlite", true, "already present");
+          return true;
+        }
+        console.warn("[ensure-pilot-seed] incomplete schema:", check.reason, "— wiping");
+        forceFresh = true;
+      } finally {
+        probe.close();
+      }
+    }
+
+    if (forceFresh) {
+      console.warn("[ensure-pilot-seed] wiping incomplete pilot DB", dbFile);
+      removeDbFiles(dbFile);
+    }
+
     const db = new DatabaseSync(dbFile);
     try {
       db.exec("PRAGMA foreign_keys = ON;");
       try {
-        db.exec("PRAGMA journal_mode = WAL;");
+        db.exec("PRAGMA journal_mode = DELETE;");
       } catch {
-        // WAL is best-effort on some hosts
+        // best-effort — avoid WAL visibility races across processes
       }
-      const check = schemaComplete(db);
-      if (check.ok) {
-        console.log("[ensure-pilot-seed] schema already present in", dbFile);
-        recordBootStep("schema:node-sqlite", true, "already present");
-        return true;
+      const sql = readFileSync(schemaSqlPath, "utf8");
+      db.exec(sql);
+      const after = schemaComplete(db);
+      if (!after.ok) {
+        recordBootStep("schema:node-sqlite", false, after.reason);
+        return false;
       }
-      console.warn("[ensure-pilot-seed] incomplete schema:", check.reason);
-      // Empty DB → apply SQL. Partial/drifted DB → force Prisma db push below.
-      const farmRow = db
-        .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='Farm'")
-        .get();
-      if (!farmRow) {
-        const sql = readFileSync(schemaSqlPath, "utf8");
-        db.exec(sql);
-        const after = schemaComplete(db);
-        if (after.ok) {
-          console.log("[ensure-pilot-seed] applied schema.sql via node:sqlite →", dbFile);
-          recordBootStep("schema:node-sqlite", true, "applied schema.sql");
-          return true;
-        }
-      }
-      recordBootStep("schema:node-sqlite", false, check.reason);
-      return false;
+      console.log("[ensure-pilot-seed] applied schema.sql via node:sqlite →", dbFile);
+      recordBootStep("schema:node-sqlite", true, "applied schema.sql");
+      return true;
     } finally {
       db.close();
     }
@@ -161,22 +243,56 @@ function applySchemaWithPrismaCli() {
     recordBootStep("schema:prisma-cli", false, "prisma JS CLI missing");
     return false;
   }
-  console.log("[ensure-pilot-seed] falling back to node prisma db push");
+  console.log("[ensure-pilot-seed] prisma db push →", process.env.DATABASE_URL);
   const ok = runNode(
     prismaJs,
     ["db", "push", "--skip-generate", "--schema", path.join(projectRoot, "prisma", "schema.prisma")],
-    { fatal: false, env: process.env },
+    {
+      fatal: false,
+      env: {
+        ...process.env,
+        // Prevent .env from pointing push at a different file than the app uses.
+        DATABASE_URL: process.env.DATABASE_URL,
+      },
+    },
   );
   recordBootStep("schema:prisma-cli", ok, ok ? "db push ok" : "db push failed");
   return ok;
 }
 
+function writeReady(ok, detail) {
+  try {
+    writeFileSync(
+      readyPath,
+      JSON.stringify(
+        {
+          ok: Boolean(ok),
+          at: new Date().toISOString(),
+          dbFile,
+          databaseUrl: process.env.DATABASE_URL,
+          databaseUrlKind: envFlags().databaseUrlKind,
+          requiredTables: REQUIRED_TABLES,
+          detail: detail ?? null,
+        },
+        null,
+        2,
+      ),
+    );
+  } catch (err) {
+    console.error("[ensure-pilot-seed] ready file write failed", err);
+  }
+}
+
 console.log("[ensure-pilot-seed] DATABASE_URL=", process.env.DATABASE_URL);
-recordBootStep("database-url:resolved", true, envFlags().databaseUrlKind);
+console.log("[ensure-pilot-seed] dbFile=", dbFile);
+recordBootStep("database-url:resolved", true, `${envFlags().databaseUrlKind} path=${dbFile}`);
 
 let schemaOk = false;
 if (isHostedOrProduction()) {
-  schemaOk = applySchemaWithNodeSqlite() || applySchemaWithPrismaCli();
+  // SQL first (fast, offline), then always db-push to sync drift when CLI exists.
+  schemaOk = applySchemaWithNodeSqlite();
+  const pushed = applySchemaWithPrismaCli();
+  schemaOk = schemaOk || pushed;
 } else {
   schemaOk = applySchemaWithPrismaCli() || applySchemaWithNodeSqlite();
 }
@@ -185,26 +301,68 @@ if (!schemaOk) {
   console.error("[ensure-pilot-seed] could not create schema");
   recordBootStep("schema:final", false, "could not create schema");
   writeBootStatus({ phase: "ensure-pilot-seed:failed-schema", ok: false });
+  writeReady(false, "schema apply failed");
   process.exit(1);
 }
 recordBootStep("schema:final", true);
 writeBootStatus({ phase: "ensure-pilot-seed:schema-ok", ok: true, dbFileExists: existsSync(dbFile) });
 
+async function assertPrismaTables(client) {
+  const missing = [];
+  for (const table of REQUIRED_TABLES) {
+    try {
+      await client.$queryRawUnsafe(`SELECT 1 AS ok FROM "${table}" LIMIT 1`);
+      recordBootStep(`prisma:table:${table}`, true, "queryable");
+    } catch (err) {
+      console.error(`[ensure-pilot-seed] Prisma cannot query ${table}`, err);
+      recordBootStep(`prisma:table:${table}`, false, err);
+      missing.push(table);
+    }
+  }
+  return missing;
+}
+
 const { PrismaClient } = require("@prisma/client");
-const prisma = new PrismaClient();
+let prisma = new PrismaClient();
 
 try {
+  let missing = await assertPrismaTables(prisma);
+  if (missing.length) {
+    console.warn("[ensure-pilot-seed] repairing missing tables via wipe:", missing.join(","));
+    await prisma.$disconnect().catch(() => undefined);
+    const sqlOk = applySchemaWithNodeSqlite({ forceFresh: true });
+    applySchemaWithPrismaCli();
+    if (!sqlOk) {
+      writeReady(false, `missing tables ${missing.join(",")}`);
+      writeBootStatus({ phase: "ensure-pilot-seed:failed-table", ok: false });
+      process.exit(1);
+    }
+    prisma = new PrismaClient();
+    missing = await assertPrismaTables(prisma);
+    if (missing.length) {
+      writeReady(false, `still missing ${missing.join(",")}`);
+      writeBootStatus({ phase: "ensure-pilot-seed:failed-table", ok: false });
+      process.exit(1);
+    }
+    recordBootStep("schema:repaired", true, "wipe+reapply ok");
+  }
+
   const farms = await prisma.farm.count();
-  recordBootStep("seed:farm-count", true, `farms=${farms}`);
+  const users = await prisma.user.count();
+  recordBootStep("seed:farm-count", true, `farms=${farms} users=${users}`);
   if (farms === 0) {
     console.log("[ensure-pilot-seed] empty database — running runtime pilot seed");
     const seeded = runNode(runtimeSeed, [], {
       fatal: false,
-      env: { ...process.env, PILOT_PASSWORD: pilotPasswordAtBoot },
+      env: {
+        ...process.env,
+        PILOT_PASSWORD: pilotPasswordAtBoot,
+        DATABASE_URL: process.env.DATABASE_URL,
+      },
     });
     if (!seeded) {
       console.error(
-        "[ensure-pilot-seed] runtime seed failed — starting with empty schema so the app can still boot.",
+        "[ensure-pilot-seed] runtime seed failed — starting with empty schema so signup can still create farms.",
       );
       recordBootStep("seed:runtime", false, "runtime seed failed; continuing");
     } else {
@@ -214,13 +372,14 @@ try {
     console.log("[ensure-pilot-seed] database already has farms — skipping seed");
     recordBootStep("seed:runtime", true, "skipped; farms already present");
   }
-  // Prove User/Farm writes work — signup fails hard if this cannot run.
+
+  // Prove User + FarmMembership writes (the signup path).
   try {
-    const probeSlug = `boot-write-probe-${Date.now().toString(36)}`;
+    const probeEmail = `boot-probe-${Date.now()}@herd2home.local`;
     const farm = await prisma.farm.create({
       data: {
         name: "Boot Write Probe",
-        slug: probeSlug,
+        slug: `boot-write-probe-${Date.now().toString(36)}`,
         city: "Probe",
         county: "Probe",
         state: "IN",
@@ -228,13 +387,29 @@ try {
         about: "probe",
       },
     });
+    const user = await prisma.user.create({
+      data: {
+        email: probeEmail,
+        name: "Boot Probe",
+        passwordHash: "probe-hash-not-for-login",
+      },
+    });
+    await prisma.farmMembership.create({
+      data: { userId: user.id, farmId: farm.id, role: "owner" },
+    });
+    await prisma.farmMembership.deleteMany({ where: { userId: user.id } });
+    await prisma.user.delete({ where: { id: user.id } });
     await prisma.farm.delete({ where: { id: farm.id } });
-    recordBootStep("probe:farm-write", true, "ok");
+    recordBootStep("probe:signup-write", true, "farm+user+membership ok");
   } catch (probeErr) {
-    console.error("[ensure-pilot-seed] farm write probe failed", probeErr);
-    recordBootStep("probe:farm-write", false, probeErr);
+    console.error("[ensure-pilot-seed] signup write probe failed", probeErr);
+    recordBootStep("probe:signup-write", false, probeErr);
+    writeReady(false, "signup write probe failed");
+    writeBootStatus({ phase: "ensure-pilot-seed:failed-probe", ok: false });
+    process.exit(1);
   }
 
+  writeReady(true, "schema+probe ok");
   writeBootStatus({
     phase: "ensure-pilot-seed:done",
     ok: true,
@@ -244,12 +419,9 @@ try {
 } catch (err) {
   console.error("[ensure-pilot-seed] could not inspect/seed database", err);
   recordBootStep("seed:inspect", false, err);
-  if (!existsSync(dbFile)) {
-    writeBootStatus({ phase: "ensure-pilot-seed:failed-missing-db", ok: false });
-    process.exit(1);
-  }
-  console.error("[ensure-pilot-seed] continuing boot with existing DB file");
-  writeBootStatus({ phase: "ensure-pilot-seed:continue-existing-db", ok: true });
+  writeReady(false, "inspect failed");
+  writeBootStatus({ phase: "ensure-pilot-seed:failed-inspect", ok: false });
+  process.exit(1);
 } finally {
-  await prisma.$disconnect();
+  await prisma.$disconnect().catch(() => undefined);
 }

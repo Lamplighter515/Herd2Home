@@ -53,6 +53,7 @@ export async function POST(request: NextRequest) {
     city: String(fields.city ?? ""),
     county: String(fields.county ?? ""),
     state: String(fields.state ?? "IN"),
+    inviteCode: String(fields.inviteCode ?? ""),
     clientIp: clientIp(request),
   });
 

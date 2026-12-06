@@ -16,7 +16,7 @@ import type {
   WeightSource,
 } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { requireFarmContext } from "@/lib/auth";
+import { requireHerdManager } from "@/lib/auth";
 import {
   canProcessOrSell,
   estimateDueDate,
@@ -41,7 +41,7 @@ async function getOwnedAnimal(farmId: string, id: string) {
 }
 
 export async function createLotAction(formData: FormData) {
-  const { farm } = await requireFarmContext();
+  const { farm } = await requireHerdManager();
   const name = String(formData.get("name") ?? "").trim();
   const species = String(formData.get("species") ?? "CATTLE") as Species;
   if (!name) return;
@@ -52,7 +52,7 @@ export async function createLotAction(formData: FormData) {
 }
 
 export async function createAnimalAction(formData: FormData) {
-  const { farm } = await requireFarmContext();
+  const { farm } = await requireHerdManager();
   const tag = String(formData.get("tag") ?? "").trim();
   const species = String(formData.get("species") ?? "CATTLE") as Species;
   const animalClass = String(formData.get("animalClass") ?? "OTHER") as AnimalClass;
@@ -107,7 +107,7 @@ export async function createAnimalAction(formData: FormData) {
 }
 
 export async function updateAnimalAction(formData: FormData) {
-  const { farm } = await requireFarmContext();
+  const { farm } = await requireHerdManager();
   const id = String(formData.get("id") ?? "");
   const existing = await getOwnedAnimal(farm.id, id);
   if (!existing) redirect("/herd");
@@ -156,7 +156,7 @@ export async function updateAnimalAction(formData: FormData) {
 }
 
 export async function moveAnimalStatusAction(formData: FormData) {
-  const { farm } = await requireFarmContext();
+  const { farm } = await requireHerdManager();
   const id = String(formData.get("id") ?? "");
   const toStatus = normalizeStatus(String(formData.get("toStatus") ?? "") as AnimalStatus);
   const notes = String(formData.get("notes") ?? "").trim() || null;
@@ -228,7 +228,7 @@ export async function moveAnimalStatusAction(formData: FormData) {
 }
 
 export async function updateSaleFlagsAction(formData: FormData) {
-  const { farm } = await requireFarmContext();
+  const { farm } = await requireHerdManager();
   const id = String(formData.get("id") ?? "");
   const animal = await prisma.animal.findFirst({
     where: { id, farmId: farm.id },
@@ -300,7 +300,7 @@ export async function updateSaleFlagsAction(formData: FormData) {
 }
 
 export async function addWeightAction(formData: FormData) {
-  const { farm } = await requireFarmContext();
+  const { farm } = await requireHerdManager();
   const id = String(formData.get("animalId") ?? "");
   const animal = await getOwnedAnimal(farm.id, id);
   if (!animal) redirect("/herd");
@@ -324,7 +324,7 @@ export async function addWeightAction(formData: FormData) {
 }
 
 export async function addHealthEventAction(formData: FormData) {
-  const { farm } = await requireFarmContext();
+  const { farm } = await requireHerdManager();
   const id = String(formData.get("animalId") ?? "");
   const animal = await getOwnedAnimal(farm.id, id);
   if (!animal) redirect("/herd");
@@ -358,7 +358,7 @@ export async function addHealthEventAction(formData: FormData) {
 }
 
 export async function addBreedingAction(formData: FormData) {
-  const { farm } = await requireFarmContext();
+  const { farm } = await requireHerdManager();
   const femaleId = String(formData.get("femaleId") ?? "");
   const female = await getOwnedAnimal(farm.id, femaleId);
   if (!female) redirect("/herd");
@@ -403,7 +403,7 @@ export async function addBreedingAction(formData: FormData) {
 }
 
 export async function updatePregnancyAction(formData: FormData) {
-  const { farm } = await requireFarmContext();
+  const { farm } = await requireHerdManager();
   const pregnancyId = String(formData.get("pregnancyId") ?? "");
   const femaleId = String(formData.get("femaleId") ?? "");
   const pregnancy = await prisma.pregnancy.findFirst({
@@ -433,7 +433,7 @@ export async function updatePregnancyAction(formData: FormData) {
 }
 
 export async function recordBirthAction(formData: FormData) {
-  const { farm } = await requireFarmContext();
+  const { farm } = await requireHerdManager();
   const damId = String(formData.get("damId") ?? "");
   const dam = await getOwnedAnimal(farm.id, damId);
   if (!dam) redirect("/herd");
@@ -531,7 +531,7 @@ export async function recordBirthAction(formData: FormData) {
 }
 
 export async function addShareRosterAction(formData: FormData) {
-  const { farm } = await requireFarmContext();
+  const { farm } = await requireHerdManager();
   const animalId = String(formData.get("animalId") ?? "");
   const animal = await getOwnedAnimal(farm.id, animalId);
   if (!animal) redirect("/herd");
@@ -570,7 +570,7 @@ export async function addShareRosterAction(formData: FormData) {
 }
 
 export async function removeShareRosterAction(formData: FormData) {
-  const { farm } = await requireFarmContext();
+  const { farm } = await requireHerdManager();
   const animalId = String(formData.get("animalId") ?? "");
   const slotId = String(formData.get("slotId") ?? "");
   const animal = await getOwnedAnimal(farm.id, animalId);
@@ -585,7 +585,7 @@ export async function removeShareRosterAction(formData: FormData) {
 }
 
 export async function groupMoveLotAction(formData: FormData) {
-  const { farm } = await requireFarmContext();
+  const { farm } = await requireHerdManager();
   const lotIdRaw = String(formData.get("lotId") ?? "");
   const lotId = lotIdRaw || null;
   const ids = formData.getAll("animalIds").map(String).filter(Boolean);
@@ -620,7 +620,7 @@ export async function groupMoveLotAction(formData: FormData) {
 }
 
 export async function groupHealthAction(formData: FormData) {
-  const { farm } = await requireFarmContext();
+  const { farm } = await requireHerdManager();
   const ids = formData.getAll("animalIds").map(String).filter(Boolean);
   if (ids.length === 0) redirect("/herd");
 
@@ -659,7 +659,7 @@ export async function groupHealthAction(formData: FormData) {
 }
 
 export async function deleteAnimalAction(formData: FormData) {
-  const { farm } = await requireFarmContext();
+  const { farm } = await requireHerdManager();
   const id = String(formData.get("id") ?? "");
   await prisma.animal.deleteMany({ where: { id, farmId: farm.id } });
   revalidatePath("/herd");

@@ -103,11 +103,23 @@ export async function collectLiveChecks() {
     const { prisma } = await import("@/lib/prisma");
     await prisma.$queryRaw`SELECT 1`;
     checks.prismaSelect1 = true;
-    const tables = await prisma.$queryRaw<Array<{ name: string }>>`
-      SELECT name FROM sqlite_master WHERE type='table' AND name='Farm'
-    `;
-    checks.farmTablePresent = tables.length > 0;
+    const required = ["User", "Farm", "FarmMembership", "Session"] as const;
+    const present: string[] = [];
+    const missing: string[] = [];
+    for (const name of required) {
+      const rows = await prisma.$queryRawUnsafe<Array<{ name: string }>>(
+        `SELECT name FROM sqlite_master WHERE type='table' AND name=?`,
+        name,
+      );
+      if (rows.length > 0) present.push(name);
+      else missing.push(name);
+    }
+    checks.requiredTablesPresent = present;
+    checks.requiredTablesMissing = missing;
+    checks.farmTablePresent = present.includes("Farm");
+    checks.userTablePresent = present.includes("User");
     checks.prismaFarmCount = await prisma.farm.count();
+    checks.dbReadyFile = existsSync("/tmp/herd2home-db-ready.json");
   } catch (err) {
     checks.prismaSelect1 = false;
     checks.prismaError = safeMessage(err);

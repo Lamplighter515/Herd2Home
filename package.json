@@ -11,6 +11,7 @@
     "db:push": "prisma db push",
     "db:seed": "tsx prisma/seed.ts",
     "db:studio": "prisma studio",
+    "test:empty-tmp-signup": "node --experimental-sqlite ./scripts/test-empty-tmp-signup.mjs",
     "postinstall": "prisma generate"
   },
   "dependencies": {

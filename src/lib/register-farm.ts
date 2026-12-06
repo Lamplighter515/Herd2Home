@@ -15,7 +15,32 @@ export type RegisterFarmInput = {
   county: string;
   state: string;
   clientIp: string;
+  inviteCode?: string;
 };
+
+/** Soft caps for hosted SQLite multi-tenant growth. */
+const SIGNUP_IP_HOUR_LIMIT = 5;
+const SIGNUP_IP_DAY_LIMIT = 10;
+const SIGNUP_GLOBAL_HOUR_LIMIT = 20;
+const MAX_FARMS_TOTAL = 100;
+
+export function signupInviteConfigured(): boolean {
+  return Boolean(process.env.SIGNUP_INVITE_CODE?.trim());
+}
+
+function inviteCodeOk(provided: string | undefined): boolean {
+  const expected = process.env.SIGNUP_INVITE_CODE?.trim();
+  if (!expected) return true; // optional — open when unset
+  const got = (provided ?? "").trim();
+  if (!got || got.length > 200) return false;
+  // Constant-time-ish compare for equal-length strings.
+  if (got.length !== expected.length) return false;
+  let diff = 0;
+  for (let i = 0; i < expected.length; i++) {
+    diff |= got.charCodeAt(i) ^ expected.charCodeAt(i);
+  }
+  return diff === 0;
+}
 
 export type RegisterFarmResult =
   | { ok: true; userId: string; farmId: string }
@@ -48,6 +73,18 @@ function prismaCode(err: unknown): string | undefined {
   const message = err instanceof Error ? err.message : String(err);
   const match = message.match(/\bP\d{4}\b/);
   return match?.[0];
+}
+
+function prismaMissingTable(err: unknown): string | undefined {
+  if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2021") {
+    const meta = err.meta as { table?: unknown; modelName?: unknown } | undefined;
+    const table = typeof meta?.table === "string" ? meta.table : undefined;
+    const model = typeof meta?.modelName === "string" ? meta.modelName : undefined;
+    return table || model;
+  }
+  const message = err instanceof Error ? err.message : String(err);
+  const match = message.match(/table `([^`]+)` does not exist/i);
+  return match?.[1];
 }
 
 function failureReason(err: unknown): string {
@@ -148,11 +185,28 @@ export async function registerFarmAccount(
   const county = input.county.trim();
   const state = input.state.trim().toUpperCase().slice(0, 2) || "IN";
 
-  const ipLimit = takeRateLimit(`signup:ip:${clientKey(input.clientIp)}`, {
-    limit: 30,
+  const ipKey = clientKey(input.clientIp);
+  const ipHour = takeRateLimit(`signup:ip:hour:${ipKey}`, {
+    limit: SIGNUP_IP_HOUR_LIMIT,
     windowMs: 60 * 60 * 1000,
   });
-  if (!ipLimit.ok) return { ok: false, error: "rate", reason: "rate_limited" };
+  if (!ipHour.ok) return { ok: false, error: "rate", reason: "rate_limited_ip_hour" };
+
+  const ipDay = takeRateLimit(`signup:ip:day:${ipKey}`, {
+    limit: SIGNUP_IP_DAY_LIMIT,
+    windowMs: 24 * 60 * 60 * 1000,
+  });
+  if (!ipDay.ok) return { ok: false, error: "rate", reason: "rate_limited_ip_day" };
+
+  const globalHour = takeRateLimit("signup:global:hour", {
+    limit: SIGNUP_GLOBAL_HOUR_LIMIT,
+    windowMs: 60 * 60 * 1000,
+  });
+  if (!globalHour.ok) return { ok: false, error: "rate", reason: "rate_limited_global" };
+
+  if (!inviteCodeOk(input.inviteCode)) {
+    return { ok: false, error: "invite", reason: "bad_invite" };
+  }
 
   if (!name || !email || !password || !farmName || !city || !county) {
     return { ok: false, error: "missing", reason: "missing_fields" };
@@ -168,6 +222,11 @@ export async function registerFarmAccount(
   }
 
   try {
+    const farmCount = await prisma.farm.count();
+    if (farmCount >= MAX_FARMS_TOTAL) {
+      return { ok: false, error: "full", reason: "farm_cap" };
+    }
+
     const existing = await prisma.user.findUnique({
       where: { email },
       select: { id: true },
@@ -205,9 +264,17 @@ export async function registerFarmAccount(
     const message = err instanceof Error ? err.message : String(err);
     const code = prismaCode(err);
     const reason = failureReason(err);
-    console.error("[registerFarmAccount]", reason, code ?? "", message.slice(0, 400));
+    const missingTable = reason === "missing_table" ? prismaMissingTable(err) : undefined;
+    const reasonWithTable = missingTable ? `${reason}:${missingTable}` : reason;
+    console.error(
+      "[registerFarmAccount]",
+      reasonWithTable,
+      code ?? "",
+      `db=${process.env.DATABASE_URL ?? "unset"}`,
+      message.slice(0, 400),
+    );
     recordRequestError({
-      message: `[signup] ${reason} ${code ?? ""} ${message}`,
+      message: `[signup] ${reasonWithTable} ${code ?? ""} ${message}`,
       path: "/api/auth/signup",
       method: "POST",
       routePath: "/api/auth/signup",
@@ -215,14 +282,14 @@ export async function registerFarmAccount(
     });
 
     if (reason === "unique" || code === "P2002") {
-      return { ok: false, error: "exists", code, reason };
+      return { ok: false, error: "exists", code, reason: reasonWithTable };
     }
     if (reason === "missing_table") {
-      return { ok: false, error: "schema", code, reason };
+      return { ok: false, error: "schema", code, reason: reasonWithTable };
     }
     if (reason === "db_locked") {
-      return { ok: false, error: "busy", code, reason };
+      return { ok: false, error: "busy", code, reason: reasonWithTable };
     }
-    return { ok: false, error: "server", code, reason };
+    return { ok: false, error: "server", code, reason: reasonWithTable };
   }
 }
