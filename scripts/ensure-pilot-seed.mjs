@@ -216,11 +216,22 @@ function writeReady(ok, detail) {
 console.log("[ensure-pilot-seed] databaseUrlKind=", envFlags().databaseUrlKind);
 recordBootStep("database-url:resolved", true, envFlags().databaseUrlKind);
 
-const migrated = runNode(migrateScript, [], {
-  fatal: false,
-  env: { ...process.env, DATABASE_URL: databaseUrl },
-});
-recordBootStep("schema:migrate", migrated, migrated ? "migrate ok" : "migrate failed");
+let migrated = false;
+for (let attempt = 1; attempt <= 3; attempt++) {
+  migrated = runNode(migrateScript, [], {
+    fatal: false,
+    env: { ...process.env, DATABASE_URL: databaseUrl },
+  });
+  recordBootStep(
+    `schema:migrate:attempt${attempt}`,
+    migrated,
+    migrated ? "migrate ok" : "migrate failed",
+  );
+  if (migrated) break;
+  console.error(`[ensure-pilot-seed] migrate attempt ${attempt}/3 failed — retrying`);
+  spawnSync("sleep", [String(attempt)], { stdio: "ignore" });
+}
+recordBootStep("schema:migrate", migrated, migrated ? "migrate ok" : "migrate failed after retries");
 if (!migrated) {
   writeReady(false, "migrate failed");
   writeBootStatus({ phase: "ensure-pilot-seed:failed-schema", ok: false });

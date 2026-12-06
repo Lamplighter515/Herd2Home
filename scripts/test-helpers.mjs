@@ -19,10 +19,11 @@ export function assert(cond, msg) {
 }
 
 export function testDatabaseUrl() {
-  const url =
-    process.env.H2H_TEST_DATABASE_URL?.trim() ||
-    process.env.DATABASE_URL?.trim() ||
-    "postgresql://herd2home:herd2home@127.0.0.1:5432/herd2home_test";
+  const url = process.env.H2H_TEST_DATABASE_URL?.trim() || process.env.DATABASE_URL?.trim() || "";
+  assert(
+    url,
+    "Set H2H_TEST_DATABASE_URL or DATABASE_URL to a local Postgres URL for tests",
+  );
   assert(!url.startsWith("file:"), "test DATABASE_URL must be Postgres, not SQLite");
   assert(/^postgres(ql)?:\/\//i.test(url), "test DATABASE_URL must look like postgres://...");
   return url;

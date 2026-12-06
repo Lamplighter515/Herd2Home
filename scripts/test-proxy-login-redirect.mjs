@@ -30,9 +30,8 @@ function assert(cond, msg) {
 process.env.CURSOR_APP_ID = process.env.CURSOR_APP_ID || "proxy-login-test";
 process.env.NODE_ENV = "production";
 process.env.DATABASE_URL =
-  process.env.H2H_TEST_DATABASE_URL?.trim() ||
-  process.env.DATABASE_URL?.trim() ||
-  "postgresql://herd2home:herd2home@127.0.0.1:5432/herd2home_test";
+  process.env.H2H_TEST_DATABASE_URL?.trim() || process.env.DATABASE_URL?.trim() || "";
+assert(process.env.DATABASE_URL, "Set H2H_TEST_DATABASE_URL or DATABASE_URL for tests");
 assert(
   !process.env.DATABASE_URL.startsWith("file:"),
   "DATABASE_URL must be Postgres",

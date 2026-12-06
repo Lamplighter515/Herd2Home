@@ -15,7 +15,8 @@
     "test:empty-db-boot": "node ./scripts/test-empty-db-boot.mjs",
     "test:persistence-restart": "node ./scripts/test-persistence-restart.mjs",
     "test:signup-login": "node ./scripts/test-signup-login.mjs",
-    "test:persistence": "pnpm test:empty-db-boot && pnpm test:persistence-restart && pnpm test:signup-login",
+    "test:schema-ensure-reasons": "tsx ./scripts/test-schema-ensure-reasons.mjs",
+    "test:persistence": "pnpm test:empty-db-boot && pnpm test:persistence-restart && pnpm test:signup-login && pnpm test:schema-ensure-reasons",
     "test:proxy-login-redirect": "node ./scripts/test-proxy-login-redirect.mjs",
     "test:playwright-proxy-auth": "node ./scripts/test-playwright-proxy-auth.mjs",
     "postinstall": "prisma generate"
