@@ -6,7 +6,11 @@
  *   - Incomplete DBs are wiped (pilot /tmp data is disposable)
  *   - schema.sql via node:sqlite, then prisma db push for sync
  *   - Prisma hard-check that User/Farm/FarmMembership/Session are queryable
- *   - Refuse to continue if schema is incomplete
+ *   - Writes /tmp/herd2home-db-ready.json (ok true/false)
+ *
+ * Callers must not crash the HTTP server on failure:
+ *   - start.mjs always spawns Next even if this script exits non-zero
+ *   - instrumentation must never throw (sibling workers use H2H_ENSURE_IF_LOCKED=skip)
  */
 import { spawnSync } from "node:child_process";
 import {
@@ -47,18 +51,31 @@ writeBootStatus({
 });
 recordBootStep("ensure-pilot-seed:entered", true);
 
-/** Exclusive boot lock so start.mjs + instrumentation never half-apply schema together. */
+/**
+ * Exclusive boot lock so start.mjs + instrumentation never half-apply schema together.
+ * Returns: "acquired" | "skipped" | "failed"
+ *
+ * H2H_ENSURE_IF_LOCKED:
+ *   wait (default for start.mjs) — wait up to 30s, then soft-fail
+ *   skip (instrumentation / sibling workers) — if locked, exit 0 when ready or skip work
+ */
 function acquireBootLock() {
+  const mode = (process.env.H2H_ENSURE_IF_LOCKED || "wait").toLowerCase();
   const started = Date.now();
-  while (Date.now() - started < 30_000) {
+  const maxWait = mode === "skip" ? 2_000 : 30_000;
+
+  while (Date.now() - started < maxWait) {
     try {
       const fd = openSync(lockPath, "wx");
       writeFileSync(fd, `${process.pid} ${new Date().toISOString()}\n`);
       closeSync(fd);
-      return true;
+      return "acquired";
     } catch (err) {
       const code = err && typeof err === "object" && "code" in err ? err.code : "";
-      if (code !== "EEXIST") throw err;
+      if (code !== "EEXIST") {
+        console.error("[ensure-pilot-seed] lock open failed", err);
+        return "failed";
+      }
       // Stale lock older than 60s → steal.
       try {
         const { statSync } = require("node:fs");
@@ -70,11 +87,15 @@ function acquireBootLock() {
       } catch {
         // retry
       }
+      if (mode === "skip") {
+        // Another worker is ensuring — do not block Next register() for 30s.
+        return "skipped";
+      }
       spawnSync("sleep", ["0.2"], { stdio: "ignore" });
     }
   }
-  console.error("[ensure-pilot-seed] could not acquire boot lock", lockPath);
-  return false;
+  console.error("[ensure-pilot-seed] could not acquire boot lock", lockPath, `mode=${mode}`);
+  return mode === "skip" ? "skipped" : "failed";
 }
 
 function releaseBootLock() {
@@ -85,9 +106,55 @@ function releaseBootLock() {
   }
 }
 
-if (!acquireBootLock()) {
-  writeBootStatus({ phase: "ensure-pilot-seed:failed-lock", ok: false });
-  process.exit(1);
+function readyAlreadyOk() {
+  try {
+    if (!existsSync(readyPath)) return false;
+    const ready = JSON.parse(readFileSync(readyPath, "utf8"));
+    return Boolean(ready?.ok);
+  } catch {
+    return false;
+  }
+}
+
+const lockState = acquireBootLock();
+if (lockState === "skipped") {
+  // Sibling ensure in progress (or just finished). Do not exit 1 — that used to
+  // throw from instrumentation and take the whole app down.
+  const ok = readyAlreadyOk();
+  console.log(
+    "[ensure-pilot-seed] lock held by another process — skipping",
+    ok ? "(ready already ok)" : "(ready not yet; continuing without blocking serve)",
+  );
+  recordBootStep("ensure-pilot-seed:lock-skip", true, ok ? "ready ok" : "skipped locked");
+  writeBootStatus({
+    phase: "ensure-pilot-seed:skipped-lock",
+    ok,
+    detail: "lock held; instrumentation/worker skip",
+  });
+  process.exit(0);
+}
+if (lockState !== "acquired") {
+  // Soft-fail: leave a not-ready marker but exit 0 so start.mjs still serves.
+  console.error("[ensure-pilot-seed] lock failed — continuing degraded (exit 0)");
+  recordBootStep("ensure-pilot-seed:lock-failed", false, "lock failed; degraded");
+  try {
+    writeFileSync(
+      readyPath,
+      JSON.stringify(
+        {
+          ok: false,
+          at: new Date().toISOString(),
+          detail: "lock failed; degraded boot",
+        },
+        null,
+        2,
+      ),
+    );
+  } catch {
+    // ignore
+  }
+  writeBootStatus({ phase: "ensure-pilot-seed:failed-lock-degraded", ok: false });
+  process.exit(0);
 }
 process.on("exit", releaseBootLock);
 
