@@ -1,5 +1,5 @@
 /**
- * Hosted cold start: ensure /tmp SQLite exists and is seeded once.
+ * Hosted cold start: ensure Postgres schema + idempotent sample seed once.
  * Also records secret-free request error digests for temporary diagnosis.
  */
 import type { Instrumentation } from "next";

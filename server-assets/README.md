@@ -1,7 +1,8 @@
-# Server-only assets
+# Server assets
 
-No pre-populated databases are shipped here. Hosted boot uses
-`prisma/schema.prisma` plus `scripts/seed-pilot-runtime.mjs` to build
-`/tmp/herd2home.db` at runtime.
+Schema and seed no longer ship a SQLite file.
 
-HTTP requests under `/server-assets/*` are blocked in `src/proxy.ts`.
+- `prisma/schema.prisma` — Prisma models (PostgreSQL)
+- `migrations/*.sql` — additive SQL applied by `scripts/migrate.mjs`
+- `scripts/seed-pilot-runtime.mjs` — idempotent sample farms when the DB is empty
+- `cursor-app.json` — declares the hosted Cursor Postgres database
